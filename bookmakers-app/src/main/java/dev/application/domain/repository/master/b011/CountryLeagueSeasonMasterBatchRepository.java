@@ -165,8 +165,8 @@ public interface CountryLeagueSeasonMasterBatchRepository {
 			"	        #{country},",
 			"	        #{league},",
 			"	        #{seasonYear},",
-			"	        #{startSeasonDate}::timestamptz,",
-			"			#{endSeasonDate}::timestamptz,",
+			"	        (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate} AS timestamptz) END) END),",
+			"			(CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END) END),",
 			"	        #{round},",
 			"	        #{path},",
 			"	        #{icon},",
@@ -251,8 +251,8 @@ public interface CountryLeagueSeasonMasterBatchRepository {
 			"	        country_league_season_master ",
 			"	    SET ",
 			"	        season_year = #{seasonYear},",
-			"			start_season_date = #{startSeasonDate}::timestamptz,",
-			"			end_season_date = #{endSeasonDate}::timestamptz,",
+			"			start_season_date = (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate} AS timestamptz) END) END),",
+			"			end_season_date = (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END) END),",
 			"			round = #{round},",
 			"			path = #{path},",
 			"			icon = #{icon},",
@@ -348,7 +348,7 @@ public interface CountryLeagueSeasonMasterBatchRepository {
 			           WHEN LOWER(BTRIM(#{startSeasonDate})) = 'null' THEN start_season_date
 			           WHEN BTRIM(#{startSeasonDate}) = '-' THEN start_season_date
 			           WHEN BTRIM(#{startSeasonDate}) = '未定' THEN start_season_date
-			           ELSE CAST(#{startSeasonDate} AS timestamptz)
+			           ELSE (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate} AS timestamptz) END)
 			       END,
 
 			       end_season_date = CASE
@@ -358,7 +358,7 @@ public interface CountryLeagueSeasonMasterBatchRepository {
 			           WHEN LOWER(BTRIM(#{endSeasonDate})) = 'null' THEN end_season_date
 			           WHEN BTRIM(#{endSeasonDate}) = '-' THEN end_season_date
 			           WHEN BTRIM(#{endSeasonDate}) = '未定' THEN end_season_date
-			           ELSE CAST(#{endSeasonDate} AS timestamptz)
+			           ELSE (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END)
 			       END,
 
 			       round = CASE
