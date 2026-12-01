@@ -102,8 +102,13 @@ public class UpcomingBadgeRepository {
 
 	private final NamedParameterJdbcTemplate bmJdbcTemplate;
 
-	public UpcomingBadgeRepository(@Qualifier("bmJdbcTemplate") NamedParameterJdbcTemplate bmJdbcTemplate) {
+	/** 終了済の試合から作るデータの試合予定日時（StaticOverviewSource の :futureJson。2026-12-01 追加） */
+	private final StaticFutureTimes staticFutureTimes;
+
+	public UpcomingBadgeRepository(@Qualifier("bmJdbcTemplate") NamedParameterJdbcTemplate bmJdbcTemplate,
+			StaticFutureTimes staticFutureTimes) {
 		this.bmJdbcTemplate = bmJdbcTemplate;
+		this.staticFutureTimes = staticFutureTimes;
 	}
 
 	/** チームのシーズンの試合（ラウンド番号のあるものだけ。ラウンド → 試合日時の順） */
@@ -190,10 +195,12 @@ public class UpcomingBadgeRepository {
 		}
 	}
 
-	private static MapSqlParameterSource params(String country, String league, String season) {
+	private MapSqlParameterSource params(String country, String league, String season) {
 		return new MapSqlParameterSource()
 				.addValue("country", country)
 				.addValue("league", league)
-				.addValue("season", season);
+				.addValue("season", season)
+				.addValue(StaticFutureTimes.PARAM, StaticOverviewSource.isStatic(season)
+						? staticFutureTimes.json(country, league) : "[]");
 	}
 }

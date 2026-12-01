@@ -176,8 +176,8 @@ public class MasterCsvDataUploadRepository {
 				    register_id, register_time, update_id, update_time
 				) VALUES (
 				    :country, :league, NULLIF(:season_year, ''),
-				    CAST(NULLIF(:start_season_date, '') AS timestamptz),
-				    CAST(NULLIF(:end_season_date, '') AS timestamptz),
+				    (CASE WHEN BTRIM(CAST(NULLIF(:start_season_date, '') AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(NULLIF(:start_season_date, '') AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(NULLIF(:start_season_date, '') AS timestamptz) END),
+				    (CASE WHEN BTRIM(CAST(NULLIF(:end_season_date, '') AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(NULLIF(:end_season_date, '') AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(NULLIF(:end_season_date, '') AS timestamptz) END),
 				    NULLIF(:round, ''), NULLIF(:path, ''), NULLIF(:icon, ''),
 				    :valid_flg, '0',
 				    :user, CURRENT_TIMESTAMP, :user, CURRENT_TIMESTAMP

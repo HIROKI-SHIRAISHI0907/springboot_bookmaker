@@ -295,13 +295,13 @@ public class CountryLeagueSeasonMasterWebRepository {
 				      country = :country,
 				      league = :league,
 				      season_year = :seasonYear,
-				      start_season_date = CAST(NULLIF(BTRIM(CAST(:startSeasonDate AS text)), '') AS timestamptz),
-				      season_end_flg    = CASE WHEN CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS timestamptz)
+				      start_season_date = (CASE WHEN BTRIM(CAST(NULLIF(BTRIM(CAST(:startSeasonDate AS text)), '') AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(NULLIF(BTRIM(CAST(:startSeasonDate AS text)), '') AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(NULLIF(BTRIM(CAST(:startSeasonDate AS text)), '') AS timestamptz) END),
+				      season_end_flg    = CASE WHEN (CASE WHEN BTRIM(CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS timestamptz) END)
 				                                    IS DISTINCT FROM end_season_date THEN '0' ELSE season_end_flg END,
-				      end_season_date   = CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS timestamptz),
+				      end_season_date   = (CASE WHEN BTRIM(CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS timestamptz) END),
 				      -- 2026-11-24 開始日・終了日を手で変えたら、同じシーズン年の間は B003 が上書きしない目印を立てる
-				      manual_date_flg   = CASE WHEN CAST(NULLIF(BTRIM(CAST(:startSeasonDate AS text)), '') AS timestamptz) IS DISTINCT FROM start_season_date
-				                                 OR CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS timestamptz) IS DISTINCT FROM end_season_date
+				      manual_date_flg   = CASE WHEN (CASE WHEN BTRIM(CAST(NULLIF(BTRIM(CAST(:startSeasonDate AS text)), '') AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(NULLIF(BTRIM(CAST(:startSeasonDate AS text)), '') AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(NULLIF(BTRIM(CAST(:startSeasonDate AS text)), '') AS timestamptz) END) IS DISTINCT FROM start_season_date
+				                                 OR (CASE WHEN BTRIM(CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(NULLIF(BTRIM(CAST(:endSeasonDate AS text)), '') AS timestamptz) END) IS DISTINCT FROM end_season_date
 				                               THEN '1' ELSE manual_date_flg END,
 				      round = NULLIF(BTRIM(CAST(:round AS text)), ''),
 				      update_id   = 'SYSTEM',

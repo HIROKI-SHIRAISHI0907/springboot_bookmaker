@@ -30,8 +30,13 @@ public class RankingRepository {
 
 	private final NamedParameterJdbcTemplate bmJdbcTemplate;
 
-	public RankingRepository(@Qualifier("bmJdbcTemplate") NamedParameterJdbcTemplate bmJdbcTemplate) {
+	/** 終了済の試合から作るデータの試合予定日時（StaticOverviewSource の :futureJson。2026-12-01 追加） */
+	private final StaticFutureTimes staticFutureTimes;
+
+	public RankingRepository(@Qualifier("bmJdbcTemplate") NamedParameterJdbcTemplate bmJdbcTemplate,
+			StaticFutureTimes staticFutureTimes) {
 		this.bmJdbcTemplate = bmJdbcTemplate;
+		this.staticFutureTimes = staticFutureTimes;
 	}
 
 	/** {シーズン, 国, リーグ}（統計が無ければ null） */
@@ -129,10 +134,12 @@ public class RankingRepository {
 		return rs.wasNull() ? null : v;
 	}
 
-	private static MapSqlParameterSource params(String country, String league, String season) {
+	private MapSqlParameterSource params(String country, String league, String season) {
 		return new MapSqlParameterSource()
 				.addValue("country", country == null ? "" : country)
 				.addValue("league", league == null ? "" : league)
-				.addValue("season", season == null ? "" : season);
+				.addValue("season", season == null ? "" : season)
+				.addValue(StaticFutureTimes.PARAM, StaticOverviewSource.isStatic(season)
+						? staticFutureTimes.json(country, league) : "[]");
 	}
 }

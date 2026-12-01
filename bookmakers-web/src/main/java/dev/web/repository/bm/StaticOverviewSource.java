@@ -24,8 +24,16 @@ package dev.web.repository.bm;
  *   <li>phase（序盤・中盤・終盤）は総ラウンド数が要るので null（そのアイコンは出ない）。</li>
  *   <li>team_rank: 最後の行のサイト表示の順位。</li>
  * </ul>
+ *
+ * <p>試合の日付（2026-12-01 変更）: 管理画面「試合日時補正」で入れた日時（match_date_override）→
+ * 試合予定マスタ（future_master）の試合予定日時（試合 ID で突き合わせ。:futureJson）→
+ * 無ければリアルタイムで取れた行（手動取得以外）の最初の record_time。
+ * 手動取得（終了済データ取得の取り直し）の record_time は取り直した日なので使わない
+ * （前のシーズンの試合を今シーズンに取り直すと、今シーズンの試合に混ざっていた）。
+ * 手動取得の行しか無く、試合予定マスタにも無い試合は、日付が分からないので数えない（「試合日時補正」で日時を入れれば数える）。
+ * 範囲の始まり（その日以降の試合だけ）は、第 1 節のリアルタイムの行 → 試合予定マスタの第 1 節 の 14 日前。</p>
  * 取れていない試合があると、勝ち点などは実際より少なくなる（画面に注意書きを出す）。
- * :country / :league のパラメータを使う。
+ * :country / :league / :futureJson（{@link StaticFutureTimes#json}）のパラメータを使う。
  * @author shiraishitoshio
  */
 public final class StaticOverviewSource {
@@ -37,6 +45,11 @@ public final class StaticOverviewSource {
 	static final int WINDOW_DAYS = 300;
 
 	private StaticOverviewSource() {
+	}
+
+	/** 1 試合のキー（match_id、無ければ「ホーム|アウェー|ラウンド」）の SQL 式。alias は static_data の行の別名（例: "y"） */
+	public static String matchKeyExpr(String home, String away, String matchId, String roundNo) {
+		return "COALESCE(" + matchId + ", " + key(home) + " || '|' || " + key(away) + " || '|' || COALESCE(" + roundNo + "::text, ''))";
 	}
 
 	/** 統計から作ったデータか */
@@ -69,7 +82,7 @@ public final class StaticOverviewSource {
 		String pa = home ? "pa" : "ph";
 		return " SELECT '" + SEASON + "'::text AS season, country, league,"
 				+ " " + t + " AS team, " + o + " AS opponent, '" + (home ? "H" : "A") + "'::text AS ha,"
-				+ " match_id, round_no, NULL::text AS phase, match_time,"
+				+ " match_id, round_no, NULL::text AS phase, match_date AS match_time,"
 				+ " " + gf + " AS goals_for, " + ga + " AS goals_against,"
 				+ " CASE WHEN " + gf + " > " + ga + " THEN 'W' WHEN " + gf + " < " + ga + " THEN 'L' ELSE 'D' END AS result,"
 				+ " CASE WHEN " + gf + " > " + ga + " THEN 3 WHEN " + gf + " < " + ga + " THEN 0 ELSE 1 END AS points,"
@@ -109,13 +122,16 @@ public final class StaticOverviewSource {
 			+ "   AND " + key("split_part(split_part(d.data_category, ':', 2), ' - ', 1)") + " = " + key("CAST(:league AS text)")
 			+ "   AND COALESCE(BTRIM(d.goal_time), '') <> '取得エラー'"
 			+ "   AND COALESCE(BTRIM(d.goal_team_member), '') <> '取得エラー'"
+			+ "), f AS ("
+			+ " SELECT x.mid, CAST(x.t AS timestamp) AS t, x.r"
+			+ " FROM json_to_recordset(CAST(:" + StaticFutureTimes.PARAM + " AS json)) AS x(mid text, t text, r integer)"
 			+ "), st AS ("
 			+ " SELECT COALESCE(MAX(record_time) FILTER (WHERE round_no = 1 AND NOT manual) - INTERVAL '14 days',"
+			+ "                 (SELECT MAX(t) FROM f WHERE r = 1 AND t <= CURRENT_TIMESTAMP) - INTERVAL '14 days',"
 			+ "                 CURRENT_TIMESTAMP - INTERVAL '" + WINDOW_DAYS + " days') AS from_time FROM y"
 			+ "), z AS ("
-			+ " SELECT y.*, COALESCE(y.match_id, " + key("y.home_team_name") + " || '|' || " + key("y.away_team_name")
-			+ "          || '|' || COALESCE(y.round_no::text, '')) AS mk"
-			+ " FROM y, st WHERE y.record_time >= st.from_time"
+			+ " SELECT y.*, " + matchKeyExpr("y.home_team_name", "y.away_team_name", "y.match_id", "y.round_no") + " AS mk"
+			+ " FROM y"
 			+ "), g AS ("
 			+ " SELECT mk, MAX(round_no) AS round_no, MAX(country) AS country, MAX(league) AS league, MAX(match_id) AS match_id,"
 			+ "  (ARRAY_AGG(home_team_name " + ORDER_DESC + ") FILTER (WHERE NOT pk))[1] AS home,"
@@ -130,6 +146,7 @@ public final class StaticOverviewSource {
 			+ "  BOOL_OR(aws > hs) FILTER (WHERE NOT pk) AS away_led,"
 			+ "  COUNT(*) FILTER (WHERE NOT pk) AS n_regular,"
 			+ "  (ARRAY_AGG(record_time " + ORDER_DESC + ") FILTER (WHERE NOT pk))[1] AS match_time,"
+			+ "  MIN(record_time) FILTER (WHERE NOT manual) AS live_time,"
 			+ "  (ARRAY_AGG(home_rank " + ORDER_DESC + ") FILTER (WHERE NOT pk))[1] AS home_rank,"
 			+ "  (ARRAY_AGG(away_rank " + ORDER_DESC + ") FILTER (WHERE NOT pk))[1] AS away_rank,"
 			+ "  (ARRAY_AGG(hs " + ORDER_DESC + ") FILTER (WHERE pk AND hs IS NOT NULL AND aws IS NOT NULL))[1] AS ph,"
@@ -138,8 +155,12 @@ public final class StaticOverviewSource {
 			+ " WHERE mk IN (SELECT mk FROM z WHERE times = '終了済' OR pk)"
 			+ " GROUP BY mk"
 			+ "), gg AS ("
-			+ " SELECT g.*, (hh IS NOT NULL AND hta IS NOT NULL AND hh <= fh AND hta <= fa) AS ht_ok"
-			+ " FROM g WHERE fh IS NOT NULL AND fa IS NOT NULL AND home IS NOT NULL AND away IS NOT NULL"
+			+ " SELECT g.*, (hh IS NOT NULL AND hta IS NOT NULL AND hh <= fh AND hta <= fa) AS ht_ok,"
+			+ "        COALESCE(ov.match_time, fm.t, g.live_time) AS match_date"
+			+ " FROM g LEFT JOIN f fm ON fm.mid = g.match_id"
+			+ " LEFT JOIN match_date_override ov ON ov.match_key = g.mk AND ov.del_flg = '0'"
+			+ " WHERE fh IS NOT NULL AND fa IS NOT NULL AND home IS NOT NULL AND away IS NOT NULL"
+			+ "   AND COALESCE(ov.match_time, fm.t, g.live_time) >= (SELECT from_time FROM st)"
 			+ ")"
 			+ side(true)
 			+ " UNION ALL"

@@ -45,8 +45,13 @@ public class UpcomingDetailRepository {
 
 	private final NamedParameterJdbcTemplate bmJdbcTemplate;
 
-	public UpcomingDetailRepository(@Qualifier("bmJdbcTemplate") NamedParameterJdbcTemplate bmJdbcTemplate) {
+	/** 終了済の試合から作るデータの試合予定日時（StaticOverviewSource の :futureJson。2026-12-01 追加） */
+	private final StaticFutureTimes staticFutureTimes;
+
+	public UpcomingDetailRepository(@Qualifier("bmJdbcTemplate") NamedParameterJdbcTemplate bmJdbcTemplate,
+			StaticFutureTimes staticFutureTimes) {
 		this.bmJdbcTemplate = bmJdbcTemplate;
+		this.staticFutureTimes = staticFutureTimes;
 	}
 
 	/** 国・リーグの最新シーズン（無ければ null） */
@@ -202,11 +207,13 @@ public class UpcomingDetailRepository {
 		return l.size() <= 5 ? l : new ArrayList<>(l.subList(0, 5));
 	}
 
-	private static MapSqlParameterSource params(String country, String league, String season, String team) {
+	private MapSqlParameterSource params(String country, String league, String season, String team) {
 		return new MapSqlParameterSource()
 				.addValue("country", country == null ? "" : country)
 				.addValue("league", league == null ? "" : league)
 				.addValue("season", season == null ? "" : season)
-				.addValue("team", team == null ? "" : team);
+				.addValue("team", team == null ? "" : team)
+				.addValue(StaticFutureTimes.PARAM, StaticOverviewSource.isStatic(season)
+						? staticFutureTimes.json(country, league) : "[]");
 	}
 }
