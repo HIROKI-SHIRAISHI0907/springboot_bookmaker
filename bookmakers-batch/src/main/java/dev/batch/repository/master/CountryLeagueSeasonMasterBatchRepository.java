@@ -166,8 +166,8 @@ public interface CountryLeagueSeasonMasterBatchRepository {
 			"	        #{country},",
 			"	        #{league},",
 			"	        #{seasonYear},",
-			"	        #{startSeasonDate}::timestamptz,",
-			"			#{endSeasonDate}::timestamptz,",
+			"	        (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate} AS timestamptz) END) END),",
+			"			(CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END) END),",
 			"	        #{round},",
 			"	        #{path},",
 			"	        #{icon},",
@@ -252,9 +252,9 @@ public interface CountryLeagueSeasonMasterBatchRepository {
 			"	        country_league_season_master ",
 			"	    SET ",
 			"	        season_year = #{seasonYear},",
-			"			start_season_date = #{startSeasonDate}::timestamptz,",
-			"			season_end_flg = CASE WHEN #{endSeasonDate}::timestamptz IS DISTINCT FROM end_season_date THEN '0' ELSE season_end_flg END,",
-			"			end_season_date = #{endSeasonDate}::timestamptz,",
+			"			start_season_date = (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate} AS timestamptz) END) END),",
+			"			season_end_flg = CASE WHEN (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END) END) IS DISTINCT FROM end_season_date THEN '0' ELSE season_end_flg END,",
+			"			end_season_date = (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END) END),",
 			"			round = #{round},",
 			"			path = #{path},",
 			"			icon = #{icon},",
@@ -358,7 +358,7 @@ public interface CountryLeagueSeasonMasterBatchRepository {
 			           WHEN #{startSeasonDate} IS NULL THEN manual_date_flg
 			           WHEN BTRIM(#{startSeasonDate}) IN ('', '-', '未定') THEN manual_date_flg
 			           WHEN LOWER(BTRIM(#{startSeasonDate})) IN ('n/a', 'null') THEN manual_date_flg
-			           WHEN CAST(#{startSeasonDate} AS timestamptz) IS DISTINCT FROM start_season_date THEN '0'
+			           WHEN (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate} AS timestamptz) END) IS DISTINCT FROM start_season_date THEN '0'
 			           ELSE manual_date_flg
 			       END,
 
@@ -369,14 +369,14 @@ public interface CountryLeagueSeasonMasterBatchRepository {
 			           WHEN LOWER(BTRIM(#{startSeasonDate})) = 'null' THEN start_season_date
 			           WHEN BTRIM(#{startSeasonDate}) = '-' THEN start_season_date
 			           WHEN BTRIM(#{startSeasonDate}) = '未定' THEN start_season_date
-			           ELSE CAST(#{startSeasonDate} AS timestamptz)
+			           ELSE (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate} AS timestamptz) END)
 			       END,
 
 			       season_end_flg = CASE
 			           WHEN #{endSeasonDate} IS NULL THEN season_end_flg
 			           WHEN BTRIM(#{endSeasonDate}) IN ('', '-', '未定') THEN season_end_flg
 			           WHEN LOWER(BTRIM(#{endSeasonDate})) IN ('n/a', 'null') THEN season_end_flg
-			           WHEN CAST(#{endSeasonDate} AS timestamptz) IS DISTINCT FROM end_season_date THEN '0'
+			           WHEN (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END) IS DISTINCT FROM end_season_date THEN '0'
 			           ELSE season_end_flg
 			       END,
 
@@ -387,7 +387,7 @@ public interface CountryLeagueSeasonMasterBatchRepository {
 			           WHEN LOWER(BTRIM(#{endSeasonDate})) = 'null' THEN end_season_date
 			           WHEN BTRIM(#{endSeasonDate}) = '-' THEN end_season_date
 			           WHEN BTRIM(#{endSeasonDate}) = '未定' THEN end_season_date
-			           ELSE CAST(#{endSeasonDate} AS timestamptz)
+			           ELSE (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END)
 			       END,
 
 			       round = CASE

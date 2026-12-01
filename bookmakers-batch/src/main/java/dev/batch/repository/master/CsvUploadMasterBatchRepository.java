@@ -62,8 +62,8 @@ public interface CsvUploadMasterBatchRepository {
 			    register_id, register_time, update_id, update_time
 			) VALUES (
 			    #{country}, #{league}, #{seasonYear,jdbcType=VARCHAR},
-			    CAST(#{startSeasonDate,jdbcType=VARCHAR} AS timestamptz),
-			    CAST(#{endSeasonDate,jdbcType=VARCHAR} AS timestamptz),
+			    (CASE WHEN BTRIM(CAST(#{startSeasonDate,jdbcType=VARCHAR} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate,jdbcType=VARCHAR} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate,jdbcType=VARCHAR} AS timestamptz) END),
+			    (CASE WHEN BTRIM(CAST(#{endSeasonDate,jdbcType=VARCHAR} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate,jdbcType=VARCHAR} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate,jdbcType=VARCHAR} AS timestamptz) END),
 			    #{round,jdbcType=VARCHAR}, #{path,jdbcType=VARCHAR}, #{icon,jdbcType=VARCHAR},
 			    #{validFlg}, '0',
 			    #{user}, CURRENT_TIMESTAMP, #{user}, CURRENT_TIMESTAMP
@@ -79,9 +79,9 @@ public interface CsvUploadMasterBatchRepository {
 			  <if test="country != null">country = #{country},</if>
 			  <if test="league != null">league = #{league},</if>
 			  <if test="seasonYear != null">season_year = #{seasonYear},</if>
-			  <if test="startSeasonDate != null">start_season_date = CAST(#{startSeasonDate} AS timestamptz),</if>
-			  <if test="endSeasonDate != null">season_end_flg = CASE WHEN CAST(#{endSeasonDate} AS timestamptz) IS DISTINCT FROM end_season_date THEN '0' ELSE season_end_flg END,</if>
-			  <if test="endSeasonDate != null">end_season_date = CAST(#{endSeasonDate} AS timestamptz),</if>
+			  <if test="startSeasonDate != null">start_season_date = (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate} AS timestamptz) END),</if>
+			  <if test="endSeasonDate != null">season_end_flg = CASE WHEN (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END) IS DISTINCT FROM end_season_date THEN '0' ELSE season_end_flg END,</if>
+			  <if test="endSeasonDate != null">end_season_date = (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END),</if>
 			  <if test="round != null">round = #{round},</if>
 			  <if test="path != null">path = #{path},</if>
 			  <if test="icon != null">icon = #{icon},</if>

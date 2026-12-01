@@ -36,8 +36,8 @@ public interface CountryLeagueSeasonMasterRepository {
 			"INSERT INTO country_league_season_master (",
 			"country, league, season_year, start_season_date, end_season_date, round, path, icon, valid_flg, del_flg,",
 			"register_id, register_time, update_id, update_time) VALUES (",
-			"#{country}, #{league}, #{seasonYear}, CAST(#{startSeasonDate} AS timestamptz), "
-					+ "CAST(#{endSeasonDate} AS timestamptz), #{round}, #{path}, #{icon}, #{validFlg}, #{delFlg},",
+			"#{country}, #{league}, #{seasonYear}, (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate} AS timestamptz) END), "
+					+ "(CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END), #{round}, #{path}, #{icon}, #{validFlg}, #{delFlg},",
 			"#{registerId}, CAST(#{registerTime} AS timestamptz), #{updateId}, CAST(#{updateTime}  AS timestamptz));"
 	})
 	int insert(CountryLeagueSeasonMasterEntity entity);
@@ -47,9 +47,9 @@ public interface CountryLeagueSeasonMasterRepository {
 			"country = #{country},",
 			"league = #{league},",
 			"season_year = #{seasonYear},",
-			"start_season_date = CAST(#{startSeasonDate} AS timestamptz),",
-			"season_end_flg = CASE WHEN CAST(#{endSeasonDate} AS timestamptz) IS DISTINCT FROM end_season_date THEN '0' ELSE season_end_flg END, ",
-			"end_season_date = CAST(#{endSeasonDate} AS timestamptz) ",
+			"start_season_date = (CASE WHEN BTRIM(CAST(#{startSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{startSeasonDate} AS text)), '/', '-') AS date) + TIME '00:00:00') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{startSeasonDate} AS timestamptz) END),",
+			"season_end_flg = CASE WHEN (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END) IS DISTINCT FROM end_season_date THEN '0' ELSE season_end_flg END, ",
+			"end_season_date = (CASE WHEN BTRIM(CAST(#{endSeasonDate} AS text)) ~ '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}$' THEN (CAST(REPLACE(BTRIM(CAST(#{endSeasonDate} AS text)), '/', '-') AS date) + TIME '23:59:59') AT TIME ZONE 'Asia/Tokyo' ELSE CAST(#{endSeasonDate} AS timestamptz) END) ",
 			"WHERE id = CAST(#{id,jdbcType=VARCHAR} AS INTEGER);"
 	})
 	int update(CountryLeagueSeasonMasterEntity entity);
