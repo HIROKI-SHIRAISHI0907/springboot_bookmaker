@@ -604,4 +604,25 @@ public class FuturesRepository {
 		return masterJdbcTemplate.update(sql, params);
 	}
 
+	/** リーグ名の置き換え: 対象の行数（game_team_category が「国: 旧リーグ」か「国: 旧リーグ - …」。2026-12-02 追加） */
+	public long countByLeaguePrefix(String prefix) {
+		String sql = "SELECT COUNT(*) FROM future_master WHERE game_team_category = :prefix"
+				+ " OR left(game_team_category, char_length(:prefix) + 3) = :prefix || ' - '";
+		Long n = masterJdbcTemplate.queryForObject(sql, new MapSqlParameterSource("prefix", prefix), Long.class);
+		return n == null ? 0L : n;
+	}
+
+	/** リーグ名の置き換え: 「国: 旧リーグ」→「国: 新リーグ」（後ろの " - ラウンド N" などは残す。2026-12-02 追加） */
+	public int renameLeaguePrefix(String fromPrefix, String toPrefix) {
+		String sql = "UPDATE future_master SET"
+				+ " game_team_category = :toPrefix || substr(game_team_category, char_length(:fromPrefix) + 1),"
+				+ " update_time = CURRENT_TIMESTAMP"
+				+ " WHERE game_team_category = :fromPrefix"
+				+ " OR left(game_team_category, char_length(:fromPrefix) + 3) = :fromPrefix || ' - '";
+		MapSqlParameterSource params = new MapSqlParameterSource();
+		params.addValue("fromPrefix", fromPrefix);
+		params.addValue("toPrefix", toPrefix);
+		return masterJdbcTemplate.update(sql, params);
+	}
+
 }
