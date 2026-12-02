@@ -263,7 +263,7 @@ public class CsvDataUploadService {
 	 * <ul>
 	 *   <li>試合国及びカテゴリ: 今の static_data の値。ラウンドが無ければ「 - ラウンド N」を足してからアップロードする</li>
 	 *   <li>試合予定時間: リアルタイムで取った最初の記録時刻を 15 分単位に切り下げた目安。手動取得だけの試合は空欄（要入力）</li>
-	 *   <li>試合リンク文字列: 画面の URL。無ければ mid から作る（B008 は mid で試合予定を探す）</li>
+	 *   <li>試合リンク文字列: 画面の URL。無ければ mid から「https://www.flashscore.co.jp/match/<mid>/?mid=<mid>」を作る（B008 は mid= で試合予定を探す）</li>
 	 * </ul>
 	 * 同じ mid は 1 行にまとめる。
 	 */
@@ -296,7 +296,8 @@ public class CsvDataUploadService {
 			String mid = nvl(r.getMatchId()).strip();
 			String link = nvl(r.getGameLink()).strip();
 			if (link.isEmpty() && !mid.isEmpty()) {
-				link = "https://www.flashscore.co.jp/match/soccer/?mid=" + mid;
+				// 「/match/soccer/?mid=」だけの URL は 404 になる。「/match/<mid>/?mid=<mid>」なら試合ページに移り、mid= も入る（2026-12-02）
+				link = "https://www.flashscore.co.jp/match/" + mid + "/?mid=" + mid;
 			}
 			Map<String, String> m = new LinkedHashMap<>();
 			m.put("処理区分", CsvOperation.INSERT.getCode());
