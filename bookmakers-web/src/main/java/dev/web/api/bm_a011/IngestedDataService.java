@@ -32,6 +32,8 @@ public class IngestedDataService {
 	/** 2026-11-22: リーグで提供されていないデータを分母から外す */
 	private final MatchDetailAvailabilityRepository matchDetailAvailabilityRepository;
 	private final DetailAvailabilityService detailAvailabilityService;
+	/** 2026-12-03: 終了済データ・統計詳細データの取得依頼の状況 */
+	private final FetchStatusService fetchStatusService;
 
 
 	/**
@@ -81,6 +83,9 @@ public class IngestedDataService {
 		int fromIdx = Math.min(Math.max(req.getOffset(), 0), merged.size());
 		int toIdx = Math.min(fromIdx + Math.max(req.getLimit(), 0), merged.size());
 		List<IngestedRowDTO> paged = new ArrayList<>(merged.subList(fromIdx, toIdx));
+
+		// 2026-12-03: 取得依頼の状況（ページの行だけ。毎回見直す）
+		fetchStatusService.apply(paged);
 
 		IngestedDataReferenceResponse res = new IngestedDataReferenceResponse();
 		res.setRows(paged);

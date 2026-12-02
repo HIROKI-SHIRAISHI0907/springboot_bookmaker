@@ -25,6 +25,7 @@ import dev.common.config.PathConfig;
 import dev.common.constant.B008OutputLockKeysConst;
 import dev.common.lock.PgAdvisoryLock;
 import dev.common.s3.S3Operator;
+import dev.web.repository.bm.FetchRequestStatusRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -77,6 +78,8 @@ public class FinGettingService {
 	private final PathConfig pathConfig;
 	private final S3Operator s3Operator;
 	private final PgAdvisoryLock advisoryLock;
+	/** 2026-12-03: 取得依頼の状況（試合が JSON に入ったか） */
+	private final FetchRequestStatusRepository fetchRequestStatusRepository;
 	/**
 	 * FinGettingRequest(matches) を
 	 * { "yyyy-MM-dd": [ {matchKey, matchUrl?}, ... ] } に変換し、
@@ -115,6 +118,7 @@ public class FinGettingService {
 			Map<String, List<Map<String, Object>>> out = toOutputMap(finItems, existingMatchKeys);
 			if (out.isEmpty()) {
 				log.info("[A012] fin の JSON に入れる試合がありません（すべて処理待ちの JSON にあります）");
+				recordStatus(FetchRequestStatusRepository.KIND_FINISHED, List.of(), null, midsOf(finItems));
 				return null;
 			}
 
@@ -132,6 +136,15 @@ public class FinGettingService {
 
 			final String s3Key = S3_PREFIX + fileName;
 			s3Operator.uploadFile(outputBucket, s3Key, jsonFilePath);
+
+			// 2026-12-03: JSON に入れた試合を「依頼中」に。既に処理待ちの JSON にあって入れなかった試合は、状況が無いときだけ入れる
+			List<String> queued = new ArrayList<>();
+			for (List<Map<String, Object>> rows : out.values()) {
+				for (Map<String, Object> row : rows) {
+					queued.add(String.valueOf(row.get("matchKey")));
+				}
+			}
+			recordStatus(FetchRequestStatusRepository.KIND_FINISHED, queued, s3Key, midsOf(finItems));
 			return s3Key;
 		});
 
@@ -225,6 +238,8 @@ public class FinGettingService {
 					continue;
 				}
 				s3Operator.putJson(bucket, key, json);
+				// 2026-12-03: JSON に入れた試合を「依頼中」に
+				recordStatus(FetchRequestStatusRepository.KIND_DETAIL, new ArrayList<>(rowByMid.keySet()), key, List.of());
 				log.info("[A012] アップロード完了: s3://{}/{} 試合数={}（matchUrl なし {}・mid 不一致 {}）",
 						bucket, key, matches, noUrlCount, mismatchCount);
 				return matches;
@@ -232,6 +247,41 @@ public class FinGettingService {
 			throw new IllegalStateException("B016 の入力 JSON の連番を決められませんでした（" + GAME_DETAIL_PATH_RETRY
 					+ " 回続けて同じ名前のファイルがありました）。もう一度実行してください。");
 		});
+	}
+
+	/**
+	 * 取得依頼の状況を残す（2026-12-03 追加）。失敗しても取得の起動は止めない（ログだけ）。
+	 *
+	 * @param kind     種類
+	 * @param queued   JSON に入れた試合
+	 * @param jsonKey  入れた JSON の S3 キー
+	 * @param all      依頼された試合（queued に無いもの = 既に処理待ちの JSON にあった試合）
+	 */
+	private void recordStatus(String kind, List<String> queued, String jsonKey, List<String> all) {
+		try {
+			fetchRequestStatusRepository.upsertQueued(kind, queued, jsonKey);
+			Set<String> done = new HashSet<>(queued);
+			List<String> rest = new ArrayList<>();
+			for (String mid : all) {
+				if (mid != null && !done.contains(mid)) {
+					rest.add(mid);
+				}
+			}
+			fetchRequestStatusRepository.insertQueuedIfAbsent(kind, rest);
+		} catch (Exception e) {
+			log.warn("[A012] 取得依頼の状況を残せませんでした（取得は起動しています）: kind={} {}", kind, e.toString());
+		}
+	}
+
+	/** 依頼の試合ID（前後の空白を除く。空は除く） */
+	private static List<String> midsOf(List<FinGettingRequest.Item> items) {
+		List<String> out = new ArrayList<>();
+		for (FinGettingRequest.Item it : items) {
+			if (it != null && it.getMatchId() != null && !it.getMatchId().isBlank()) {
+				out.add(it.getMatchId().trim());
+			}
+		}
+		return out;
 	}
 
 	/** 相対パス（/match/...）ならサイトを付ける。前後の空白は除く。空なら null */

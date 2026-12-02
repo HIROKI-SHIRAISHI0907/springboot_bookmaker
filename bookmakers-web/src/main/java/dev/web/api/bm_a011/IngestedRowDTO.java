@@ -56,4 +56,11 @@ public class IngestedRowDTO {
      */
     private Boolean detailRetryExpired;
 
+
+    /** 終了済データ取得の依頼状況（依頼していない試合は null。2026-12-03 追加） */
+    private FetchStatusDTO finishedFetch;
+
+    /** 統計詳細データ取得の依頼状況（依頼していない試合は null。2026-12-03 追加） */
+    private FetchStatusDTO detailFetch;
+
 }
