@@ -151,6 +151,13 @@ public class EachCsvTransaction {
 			endLog(METHOD_NAME);
 			return;
 		}
+		// 2026-12-03: 別リーグを巻き込まない（「スペイン: ラ・リーガ」で「ラ・リーガ 2部」を消さない）・直近のシーズンは残す
+		targets = filterOldSeasonTargets(targets, folderCategories, dto.getKeepSeasons(), METHOD_NAME);
+		if (targets.isEmpty()) {
+			logInfo(METHOD_NAME, "直近 " + dto.getKeepSeasons() + " シーズンより古い統計用 CSV が無いため処理終了");
+			endLog(METHOD_NAME);
+			return;
+		}
 		Set<String> originalCsvIdSet = new LinkedHashSet<>();
 		for (CsvDetailManageEntity entity : targets) {
 			if (entity == null) {
@@ -1124,6 +1131,71 @@ public class EachCsvTransaction {
 					+ ", reason=" + e.getMessage());
 			return null;
 		}
+	}
+
+	/**
+	 * 削除対象の統計用 CSV を絞る（2026-12-03 追加）
+	 * <ul>
+	 *   <li>data_category が分かる行は、「国: リーグ」と完全一致か「国: リーグ - …」のものだけ
+	 *       （前方一致だと「スペイン: ラ・リーガ」で「ラ・リーガ 2部」まで消えていた）。</li>
+	 *   <li>リーグごとに season の新しい順に keepSeasons 個のシーズンを残し、それより古いシーズンの CSV だけ消す。
+	 *       season が空・年が読めない CSV は消さない。</li>
+	 * </ul>
+	 */
+	private List<CsvDetailManageEntity> filterOldSeasonTargets(List<CsvDetailManageEntity> targets,
+			List<String> folderCategories, int keepSeasons, String methodName) {
+		int keep = Math.max(keepSeasons, 1);
+		// リーグ（「国: リーグ」）→ 対象の行
+		Map<String, List<CsvDetailManageEntity>> byLeague = new LinkedHashMap<>();
+		for (CsvDetailManageEntity e : targets) {
+			if (e == null) {
+				continue;
+			}
+			String category = safe(e.getDataCategory()).trim();
+			String league = null;
+			for (String fc : folderCategories) {
+				if (category.isEmpty() || category.equals(fc) || category.startsWith(fc + " - ")) {
+					league = fc;
+					break;
+				}
+			}
+			if (league == null) {
+				logInfo(methodName, "別リーグのため削除しません csvId=" + e.getCsvId() + ", dataCategory=" + category);
+				continue;
+			}
+			byLeague.computeIfAbsent(league, k -> new ArrayList<>()).add(e);
+		}
+		List<CsvDetailManageEntity> out = new ArrayList<>();
+		for (Map.Entry<String, List<CsvDetailManageEntity>> entry : byLeague.entrySet()) {
+			// season の年（最初の 4 桁）→ 新しい順に keep 個
+			List<Integer> years = entry.getValue().stream()
+					.map(e -> seasonYear(e.getSeason()))
+					.filter(Objects::nonNull)
+					.distinct()
+					.sorted(Comparator.reverseOrder())
+					.collect(Collectors.toList());
+			Set<Integer> kept = new LinkedHashSet<>(years.subList(0, Math.min(keep, years.size())));
+			int del = 0;
+			for (CsvDetailManageEntity e : entry.getValue()) {
+				Integer y = seasonYear(e.getSeason());
+				if (y != null && !kept.contains(y)) {
+					out.add(e);
+					del++;
+				}
+			}
+			logInfo(methodName, "統計用 CSV: " + entry.getKey() + " 残すシーズン=" + kept
+					+ " 削除対象=" + del + " 件（全 " + entry.getValue().size() + " 件）");
+		}
+		return out;
+	}
+
+	/** season（例: "2026" "2025/2026" "2025-2026"）の最初の 4 桁の年。読めなければ null */
+	private static Integer seasonYear(String season) {
+		if (season == null) {
+			return null;
+		}
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{4})").matcher(season);
+		return m.find() ? Integer.valueOf(m.group(1)) : null;
 	}
 
 	/**

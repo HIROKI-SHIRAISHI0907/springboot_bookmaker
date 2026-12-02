@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -68,6 +69,22 @@ public class SeasonDataWrapper {
 	 * この語尾が付いたエントリは JSON からも削除しない。
 	 */
 	public static final String SUB_LEAGUE_SUFFIX = "（サブリーグあり）";
+
+	/**
+	 * シーズン終了日から終了処理（CSV・テーブルの削除）までの猶予日数（2026-12-03: 3 日 → 15 日）。
+	 * 終了済データ（B012・B010: 試合の 2〜7 日後まで取り直す）・試合詳細（B016: 7 日後まで）を取り切ってから消すため。
+	 */
+	@Value("${b013.grace-days:15}")
+	private int graceDays;
+
+	/**
+	 * 残すシーズン数（2026-12-03 追加）。シーズン終了時に、終わったシーズンを含めて直近この数のシーズンの
+	 * 試合データ（static_data・試合詳細・試合予定・統計用 CSV）を残し、それより古いものだけを消す。
+	 */
+	@Value("${b013.keep-seasons:4}")
+	private int keepSeasons;
+
+	private static final DateTimeFormatter CUTOFF_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
 	/** シーズンバッチレポジトリ */
 	@Autowired
@@ -415,6 +432,36 @@ public class SeasonDataWrapper {
 
 		dto.setCountryLeague(countryLeagueList);
 
+		// 残す期間の境目（2026-12-03 追加）: 終わったシーズンの開始日から (残すシーズン数 - 1) 年前（日本時間）
+		Map<String, String> cutoffMap = new LinkedHashMap<>();
+		for (CountryLeagueSeasonMasterEntity entity : list) {
+			if (entity == null || entity.getCountry() == null || entity.getLeague() == null) {
+				continue;
+			}
+			String key = entity.getCountry() + "-" + entity.getLeague();
+			if (!countryLeagueList.contains(key)) {
+				continue;
+			}
+			Instant start = parseFinSeasonDate(entity.getStartSeasonDate());
+			if (start == null) {
+				this.manageLoggerComponent.debugInfoLog(
+						PROJECT_NAME, CLASS_NAME, METHOD_NAME,
+						MessageCdConst.MCD00001I_BATCH_EXECUTION_GREEN_FIN,
+						"開始日が無いため試合データは消しません（統計用 CSV は直近 " + keepSeasons + " シーズンを残す）: " + key);
+				continue;
+			}
+			String cutoff = start.atZone(DateOffsetDecisionUtil.getZoneId())
+					.minusYears(Math.max(keepSeasons, 1) - 1L)
+					.format(CUTOFF_FORMAT);
+			cutoffMap.put(key, cutoff);
+			this.manageLoggerComponent.debugInfoLog(
+					PROJECT_NAME, CLASS_NAME, METHOD_NAME,
+					MessageCdConst.MCD00001I_BATCH_EXECUTION_GREEN_FIN,
+					"シーズン終了処理: " + key + " 直近 " + keepSeasons + " シーズンを残し、" + cutoff + "（日本時間）より前の試合データだけ消す");
+		}
+		dto.setRetentionCutoff(cutoffMap);
+		dto.setKeepSeasons(Math.max(keepSeasons, 1));
+
 		// SeasonDataWrapper.execute() 内、末尾の3ブロックを以下の順序に変更
 		try {
 		    this.eachCsvTransaction.execute(dto);
@@ -633,7 +680,7 @@ public class SeasonDataWrapper {
 	}
 
 	/**
-	 * endSeasonDate(JST変換済み)を過ぎてから3日経過しているか
+	 * endSeasonDate(JST変換済み)を過ぎてから猶予日数（graceDays。既定 15 日）経過しているか
 	 * @param endSeasonDate JSTに変換済みのISO8601文字列(例: 2026-07-21T23:59:59+09:00)
 	 * @param formatter 未使用(呼び出し側との互換性のため引数は残す)
 	 * @param now システム日時(日本時間のLocalDateTime)
@@ -651,13 +698,13 @@ public class SeasonDataWrapper {
 			return false;
 		}
 
-		// endSeasonDate(JST)から3日後
-		OffsetDateTime threeDaysAfterEnd = endDateTime.plusDays(3);
+		// endSeasonDate(JST)から猶予日数後（2026-12-03: 3 日 → graceDays）
+		OffsetDateTime threeDaysAfterEnd = endDateTime.plusDays(graceDays);
 
 		// now(システム日時)を同じ基準(JST)のOffsetDateTimeに揃えて比較する
 		OffsetDateTime nowJst = now.atZone(DateOffsetDecisionUtil.getZoneId()).toOffsetDateTime();
 
-		// 「3日経過しているものだけ」を取りたいので、now がその3日後を超えているかで判定
+		// 「猶予日数が経過しているものだけ」を取りたいので、now がその猶予日数後を超えているかで判定
 		return !nowJst.isBefore(threeDaysAfterEnd);
 	}
 

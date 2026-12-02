@@ -6,8 +6,11 @@ import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
+import org.apache.ibatis.session.ResultHandler;
+import org.apache.ibatis.mapping.ResultSetType;
 
 import dev.batch.bm_b010.DataCategoryDTO;
 import dev.batch.bm_b010.SeqKeyDTO;
@@ -313,6 +316,45 @@ public interface BookDataRepository {
 			WHERE data_category LIKE CONCAT(#{dataCategoryLike}, '%')
 			""")
 	int deleteByDataCategory(@Param("dataCategoryLike") String categoryLike);
+
+	/**
+	 * B013 シーズン終了: 国・リーグ（完全一致か「国: リーグ - …」）で、記録日時が境目より前の行の数（2026-12-03 追加）
+	 * @param category 「国: リーグ」
+	 * @param categoryLike 「国: リーグ」（LIKE 用にエスケープ済み）
+	 * @param cutoff 境目（日本時間 "yyyy-MM-dd HH:mm:ss"）
+	 */
+	@Select("""
+			SELECT COUNT(*) FROM static_data
+			 WHERE (data_category = #{category} OR data_category LIKE #{categoryLike} || ' - %')
+			   AND CAST(record_time AS timestamp) < CAST(#{cutoff} AS timestamp)
+			""")
+	int countOldByLeague(@Param("category") String category, @Param("categoryLike") String categoryLike,
+			@Param("cutoff") String cutoff);
+
+	/**
+	 * B013 シーズン終了: 消す前のバックアップ用に、対象の行を 1 行ずつ handler に渡す（2026-12-03 追加）
+	 */
+	@Select("""
+			SELECT * FROM static_data
+			 WHERE (data_category = #{category} OR data_category LIKE #{categoryLike} || ' - %')
+			   AND CAST(record_time AS timestamp) < CAST(#{cutoff} AS timestamp)
+			 ORDER BY record_time, seq
+			""")
+	@Options(fetchSize = 1000, resultSetType = ResultSetType.FORWARD_ONLY)
+	void selectOldByLeague(@Param("category") String category, @Param("categoryLike") String categoryLike,
+			@Param("cutoff") String cutoff, ResultHandler<java.util.LinkedHashMap<String, Object>> handler);
+
+	/**
+	 * B013 シーズン終了: 国・リーグ（完全一致か「国: リーグ - …」）で、記録日時が境目より前の行だけ削除（2026-12-03 追加）
+	 * <p>以前の deleteByDataCategory は前方一致（「スペイン: ラ・リーガ」で「ラ・リーガ 2部」も消える）・全期間だった。</p>
+	 */
+	@Delete("""
+			DELETE FROM static_data
+			 WHERE (data_category = #{category} OR data_category LIKE #{categoryLike} || ' - %')
+			   AND CAST(record_time AS timestamp) < CAST(#{cutoff} AS timestamp)
+			""")
+	int deleteOldByLeague(@Param("category") String category, @Param("categoryLike") String categoryLike,
+			@Param("cutoff") String cutoff);
 
 	@Select("""
 			SELECT COUNT(*)

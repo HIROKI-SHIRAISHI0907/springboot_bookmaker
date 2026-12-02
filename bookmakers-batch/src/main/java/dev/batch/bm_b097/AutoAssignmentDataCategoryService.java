@@ -176,7 +176,8 @@ public class AutoAssignmentDataCategoryService {
 	 * ラウンドが付いていない試合（static_data が「国: リーグ」のまま）に、試合予定のラウンドを後から付ける（2026-12-02 追加）
 	 * <p>試合予定（future_master）の登録が試合より後だと、B008 の取り込み時にラウンドが決まらない
 	 * （例: ジェノア vs ACミラン 2026-11-08。予定の登録は 11-10）。全期間の「ラウンドなし」の試合を match_id 単位で見て、
-	 * 同じ mid の予定が「国: リーグ - ラウンド N」で、国・リーグが今の値と同じときだけ、その試合の行を更新する。
+	 * 同じ mid の予定にラウンドがあり、国・リーグ（最初の「 - 」より前）が今の値と同じときだけ、その試合の行を
+	 * 「国: リーグ - ラウンド N」に更新する（B008 の DataCategoryService と同じ形。段階名「クラウスラ」などは入れない）。
 	 * 別の大会（カップ戦など）・国リーグが違う予定は使わない。同じカードの別シーズンの行は match_id が違うので変わらない。</p>
 	 */
 	private void backfillRoundsByMatchId(String methodName) {
@@ -188,18 +189,33 @@ public class AutoAssignmentDataCategoryService {
 			if (future == null || !roundChk(future)) {
 				continue;
 			}
-			String futureBase = extractLeagueOnly(future);
-			if (!normalize(futureBase).equals(normalize(t.getDataCategory()))
-					|| !future.trim().matches("^.+[:：].+-\\s*ラウンド\\s*[0-9]+$")) {
+			// 国・リーグは最初の「 - 」より前で比べる（B008 の DataCategoryService と同じ）。
+			// 2026-12-02: 試合予定に段階名が入る（例: 「コロンビア: プリメーラ A - クラウスラ - ラウンド 9」）リーグも一致とみなす
+			String futureBase = future.trim();
+			int dash = futureBase.indexOf(" - ");
+			if (dash >= 0) {
+				futureBase = futureBase.substring(0, dash).trim();
+			}
+			if (!normalize(futureBase).equals(normalize(t.getDataCategory()))) {
 				continue;
 			}
-			int n = bookDataRepository.updateRoundByMatchId(t.getMatchId(), t.getDataCategory(), future.trim());
+			java.util.regex.Matcher rm = java.util.regex.Pattern.compile(ROUND + "\\s*([0-9]+)").matcher(future);
+			String round = null;
+			while (rm.find()) {
+				round = rm.group(1);
+			}
+			if (round == null || "0".equals(round)) {
+				continue;
+			}
+			// B008 と同じ形「国: リーグ - ラウンド N」にする（段階名は入れない）
+			String newCategory = t.getDataCategory().trim() + " - " + ROUND + " " + round;
+			int n = bookDataRepository.updateRoundByMatchId(t.getMatchId(), t.getDataCategory(), newCategory);
 			if (n > 0) {
 				matched++;
 				rows += n;
 				this.manageLoggerComponent.debugInfoLog(PROJECT_NAME, CLASS_NAME, methodName,
 						MessageCdConst.MCD00099I_LOG, "ラウンド付与: mid=" + t.getMatchId() + " " + t.getDataCategory()
-								+ " -> " + future.trim() + " (" + n + "行)");
+								+ " -> " + newCategory + "（試合予定: " + future.trim() + "）(" + n + "行)");
 			}
 		}
 		this.manageLoggerComponent.debugInfoLog(PROJECT_NAME, CLASS_NAME, methodName,

@@ -79,9 +79,9 @@ public class MatchDetailBackupService {
 	 * @return バックアップした試合数
 	 * @throws IOException CSV・zip を作れない・S3 に置けないとき
 	 */
-	public int backup(String colon, String colonLike, String slash, String slashLike) throws IOException {
+	public int backup(String colon, String colonLike, String slash, String slashLike, String cutoff) throws IOException {
 		final String METHOD_NAME = "backup";
-		List<String> mids = matchDetailBatchRepository.findMatchIdsByLeague(colon, colonLike, slash, slashLike);
+		List<String> mids = matchDetailBatchRepository.findMatchIdsByLeague(colon, colonLike, slash, slashLike, cutoff);
 		if (mids.isEmpty()) {
 			log(METHOD_NAME, "match_detail_backup: " + colon + " 対象の試合なし（バックアップしません）");
 			return 0;
@@ -94,7 +94,7 @@ public class MatchDetailBackupService {
 			Path csvRoot = work.resolve("csv");
 			StringBuilder counts = new StringBuilder();
 			for (String table : TABLES) {
-				long n = writeTableCsvByMatch(table, csvRoot, mids, colon, colonLike, slash, slashLike);
+				long n = writeTableCsvByMatch(table, csvRoot, mids, colon, colonLike, slash, slashLike, cutoff);
 				counts.append(counts.length() == 0 ? "" : ", ").append(table).append("=").append(n);
 			}
 
@@ -119,7 +119,7 @@ public class MatchDetailBackupService {
 	 * @return 書いた行数
 	 */
 	private long writeTableCsvByMatch(String table, Path csvRoot, List<String> mids,
-			String colon, String colonLike, String slash, String slashLike) throws IOException {
+			String colon, String colonLike, String slash, String slashLike, String cutoff) throws IOException {
 		List<String> columns = matchDetailBatchRepository.findColumns(table);
 		String[] header = columns.toArray(new String[0]);
 		long[] n = { 0 };
@@ -127,7 +127,7 @@ public class MatchDetailBackupService {
 		String[] curMid = { null };
 		OutputStream[] cur = { null };
 
-		matchDetailBatchRepository.selectByLeague(table, colon, colonLike, slash, slashLike, ctx -> {
+		matchDetailBatchRepository.selectByLeague(table, colon, colonLike, slash, slashLike, cutoff, ctx -> {
 			if (err[0] != null) {
 				return;
 			}

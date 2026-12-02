@@ -115,7 +115,7 @@ public interface MatchDetailBatchRepository {
 	 * @return 削除した試合数（match_detail_match の行数）
 	 */
 	@Delete("""
-			WITH m AS (
+			WITH m0 AS (
 			    SELECT match_id FROM static_data
 			     WHERE match_id IS NOT NULL AND match_id <> ''
 			       AND (data_category = #{colon} OR data_category LIKE #{colonLike} || ' - %')
@@ -124,6 +124,12 @@ public interface MatchDetailBatchRepository {
 			     WHERE category = #{colon} OR category LIKE #{colonLike} || ' - %'
 			        OR category = #{slash} OR category LIKE #{slashLike} || ' - %'
 			        OR category LIKE '% / ' || #{slashLike} OR category LIKE '% / ' || #{slashLike} || ' - %'
+			),
+			m AS (
+			    -- 2026-12-03: 直近のシーズンは残す。試合日が境目（cutoff）より前の試合だけ（試合日が無い試合は残す）
+			    SELECT mm.match_id FROM match_detail_match mm
+			     WHERE mm.match_id IN (SELECT match_id FROM m0)
+			       AND mm.match_date < CAST(#{cutoff} AS date)
 			),
 			d1 AS (DELETE FROM match_detail_member_stat       WHERE match_id IN (SELECT match_id FROM m)),
 			d2 AS (DELETE FROM match_detail_missing           WHERE match_id IN (SELECT match_id FROM m)),
@@ -136,14 +142,14 @@ public interface MatchDetailBatchRepository {
 			DELETE FROM match_detail_match WHERE match_id IN (SELECT match_id FROM m)
 			""")
 	int deleteByLeague(@Param("colon") String colon, @Param("colonLike") String colonLike,
-			@Param("slash") String slash, @Param("slashLike") String slashLike);
+			@Param("slash") String slash, @Param("slashLike") String slashLike, @Param("cutoff") String cutoff);
 
 	/**
 	 * 試合詳細（統計詳細データ）: 国・リーグの試合で、match_detail_match に登録済みの試合ID
 	 * （B013 シーズン終了時のバックアップ用。対象の決め方は {@link #deleteByLeague} と同じ。2026-11-18 追加）
 	 */
 	@Select("""
-			WITH m AS (
+			WITH m0 AS (
 			    SELECT match_id FROM static_data
 			     WHERE match_id IS NOT NULL AND match_id <> ''
 			       AND (data_category = #{colon} OR data_category LIKE #{colonLike} || ' - %')
@@ -152,11 +158,17 @@ public interface MatchDetailBatchRepository {
 			     WHERE category = #{colon} OR category LIKE #{colonLike} || ' - %'
 			        OR category = #{slash} OR category LIKE #{slashLike} || ' - %'
 			        OR category LIKE '% / ' || #{slashLike} OR category LIKE '% / ' || #{slashLike} || ' - %'
+			),
+			m AS (
+			    -- 2026-12-03: 直近のシーズンは残す。試合日が境目（cutoff）より前の試合だけ（試合日が無い試合は残す）
+			    SELECT mm.match_id FROM match_detail_match mm
+			     WHERE mm.match_id IN (SELECT match_id FROM m0)
+			       AND mm.match_date < CAST(#{cutoff} AS date)
 			)
 			SELECT match_id FROM match_detail_match WHERE match_id IN (SELECT match_id FROM m) ORDER BY match_id
 			""")
 	List<String> findMatchIdsByLeague(@Param("colon") String colon, @Param("colonLike") String colonLike,
-			@Param("slash") String slash, @Param("slashLike") String slashLike);
+			@Param("slash") String slash, @Param("slashLike") String slashLike, @Param("cutoff") String cutoff);
 
 	/**
 	 * テーブルの列名（定義順）。バックアップ CSV の見出しに使う（2026-11-18 追加）
@@ -174,7 +186,7 @@ public interface MatchDetailBatchRepository {
 	 * <p>対象の決め方は {@link #deleteByLeague} と同じ。table は呼び出し側で 9 テーブルのどれかに限ること（${} で埋め込むため）。</p>
 	 */
 	@Select("""
-			WITH m AS (
+			WITH m0 AS (
 			    SELECT match_id FROM static_data
 			     WHERE match_id IS NOT NULL AND match_id <> ''
 			       AND (data_category = #{colon} OR data_category LIKE #{colonLike} || ' - %')
@@ -183,13 +195,19 @@ public interface MatchDetailBatchRepository {
 			     WHERE category = #{colon} OR category LIKE #{colonLike} || ' - %'
 			        OR category = #{slash} OR category LIKE #{slashLike} || ' - %'
 			        OR category LIKE '% / ' || #{slashLike} OR category LIKE '% / ' || #{slashLike} || ' - %'
+			),
+			m AS (
+			    -- 2026-12-03: 直近のシーズンは残す。試合日が境目（cutoff）より前の試合だけ（試合日が無い試合は残す）
+			    SELECT mm.match_id FROM match_detail_match mm
+			     WHERE mm.match_id IN (SELECT match_id FROM m0)
+			       AND mm.match_date < CAST(#{cutoff} AS date)
 			)
 			SELECT t.* FROM ${table} t WHERE t.match_id IN (SELECT match_id FROM m) ORDER BY t.match_id
 			""")
 	@Options(fetchSize = 1000, resultSetType = ResultSetType.FORWARD_ONLY)
 	void selectByLeague(@Param("table") String table,
 			@Param("colon") String colon, @Param("colonLike") String colonLike,
-			@Param("slash") String slash, @Param("slashLike") String slashLike,
+			@Param("slash") String slash, @Param("slashLike") String slashLike, @Param("cutoff") String cutoff,
 			ResultHandler<LinkedHashMap<String, Object>> handler);
 
 	/**

@@ -75,6 +75,7 @@ public interface CountryLeagueSeasonMasterBatchRepository {
 			    SELECT
 			        country,
 			        league,
+			        start_season_date AS startSeasonDate,
 			        end_season_date AS endSeasonDate
 			    FROM
 			        country_league_season_master

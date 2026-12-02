@@ -154,6 +154,19 @@ public interface FutureMasterRepository {
 			""")
 	int deleteByDataCategory(@Param("gameTeamCategoryLike") String gameTeamCategoryLike);
 
+	/**
+	 * B013 シーズン終了: 国・リーグ（完全一致か「国: リーグ - …」）で、試合予定時間が境目より前の行だけ削除（2026-12-03 追加）
+	 * <p>直近のシーズンの試合予定は残す（試合日の決定・試合予定データ画面で使う）。</p>
+	 * @param cutoff 境目（日本時間 "yyyy-MM-dd HH:mm:ss"）
+	 */
+	@Delete("""
+			DELETE FROM future_master
+			 WHERE (game_team_category = #{category} OR game_team_category LIKE #{categoryLike} || ' - %')
+			   AND future_time < (CAST(#{cutoff} AS timestamp) AT TIME ZONE 'Asia/Tokyo')
+			""")
+	int deleteOldByLeague(@Param("category") String category, @Param("categoryLike") String categoryLike,
+			@Param("cutoff") String cutoff);
+
 	@Select("""
 			SELECT
 				game_team_category
