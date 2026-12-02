@@ -27,6 +27,7 @@ import dev.common.constant.CsvUploadConst.Prefix;
 import dev.common.constant.CsvUploadConst.Status;
 import dev.web.jwt.JwtCurrentUserService;
 import dev.web.repository.bm.FileUploadStatusRepository;
+import dev.web.repository.bm.KickoffEstimateRepository;
 import dev.web.util.CsvUtil;
 import dev.web.util.CsvUtil.CsvFileException;
 import dev.web.util.CsvUtil.CsvTable;
@@ -72,6 +73,8 @@ public class CsvDataUploadService {
 	private final ObjectMapper objectMapper;
 
 	private final JwtCurrentUserService jwtCurrentUserService;
+
+	private final KickoffEstimateRepository kickoffEstimateRepository;
 
 	// =========================================================
 	// 公開メソッド
@@ -248,6 +251,65 @@ public class CsvDataUploadService {
 						next,
 						referenceOf(r) });
 			}
+		}
+		return new CsvUtil.CsvFile(baseName + FileName.ZIP_EXT,
+				CsvUtil.zipSingle(baseName + FileName.CSV_EXT, CsvUtil.writeCsv(header, lines)));
+	}
+
+	/**
+	 * 試合予定データ: 試合予定が無い試合を入れたフォーマット（2026-12-02 追加）
+	 * <p>試合予定・リアルタイムデータ突合確認参照の「未来データなし」の試合を、試合予定データ CSV（future_ + 日時）の
+	 * 処理区分 1（登録）の行にする。列は通常のフォーマットと同じ（アップロード画面の「CSV の列」）。</p>
+	 * <ul>
+	 *   <li>試合国及びカテゴリ: 今の static_data の値。ラウンドが無ければ「 - ラウンド N」を足してからアップロードする</li>
+	 *   <li>試合予定時間: リアルタイムで取った最初の記録時刻を 15 分単位に切り下げた目安。手動取得だけの試合は空欄（要入力）</li>
+	 *   <li>試合リンク文字列: 画面の URL。無ければ mid から作る（B008 は mid で試合予定を探す）</li>
+	 * </ul>
+	 * 同じ mid は 1 行にまとめる。
+	 */
+	public CsvUtil.CsvFile createFutureFormat(FutureFormatRequest req) throws IOException {
+		String baseName = Prefix.FUTURE + LocalDateTime.now(JST).format(FILE_TS);
+		List<String> header = CsvUtil.headerOf(FutureCsvRow.class);
+		List<FutureFormatRequest.Row> rows = new ArrayList<>();
+		Set<String> seen = new HashSet<>();
+		if (req != null && req.getRows() != null) {
+			for (FutureFormatRequest.Row r : req.getRows()) {
+				if (r == null) {
+					continue;
+				}
+				String key = !nvl(r.getMatchId()).isBlank() ? nvl(r.getMatchId()).strip()
+						: nvl(r.getHomeTeamName()).strip() + "|" + nvl(r.getAwayTeamName()).strip();
+				if (seen.add(key)) {
+					rows.add(r);
+				}
+			}
+		}
+		List<String> mids = new ArrayList<>();
+		for (FutureFormatRequest.Row r : rows) {
+			if (!nvl(r.getMatchId()).isBlank()) {
+				mids.add(nvl(r.getMatchId()).strip());
+			}
+		}
+		Map<String, String> kickoffs = kickoffEstimateRepository.findEstimatedKickoffs(mids);
+		List<String[]> lines = new ArrayList<>();
+		for (FutureFormatRequest.Row r : rows) {
+			String mid = nvl(r.getMatchId()).strip();
+			String link = nvl(r.getGameLink()).strip();
+			if (link.isEmpty() && !mid.isEmpty()) {
+				link = "https://www.flashscore.co.jp/match/soccer/?mid=" + mid;
+			}
+			Map<String, String> m = new LinkedHashMap<>();
+			m.put("処理区分", CsvOperation.INSERT.getCode());
+			m.put("試合国及びカテゴリ", nvl(r.getDataCategory()).strip());
+			m.put("試合予定時間", nvl(kickoffs.get(mid)));
+			m.put("ホームチーム", nvl(r.getHomeTeamName()).strip());
+			m.put("アウェーチーム", nvl(r.getAwayTeamName()).strip());
+			m.put("試合リンク文字列", link);
+			String[] line = new String[header.size()];
+			for (int i = 0; i < header.size(); i++) {
+				line[i] = m.getOrDefault(header.get(i), "");
+			}
+			lines.add(line);
 		}
 		return new CsvUtil.CsvFile(baseName + FileName.ZIP_EXT,
 				CsvUtil.zipSingle(baseName + FileName.CSV_EXT, CsvUtil.writeCsv(header, lines)));

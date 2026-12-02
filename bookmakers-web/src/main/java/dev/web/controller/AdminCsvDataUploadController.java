@@ -23,6 +23,7 @@ import dev.web.api.bm_a031.CsvDataUploadService;
 import dev.web.api.bm_a031.CsvUploadResponse;
 import dev.web.api.bm_a031.CsvUploadStatus;
 import dev.web.api.bm_a031.DataCategoryFormatRequest;
+import dev.web.api.bm_a031.FutureFormatRequest;
 import dev.web.api.bm_a031.UnauthorizedUploadException;
 import dev.web.util.CsvUtil;
 import lombok.RequiredArgsConstructor;
@@ -112,6 +113,15 @@ public class AdminCsvDataUploadController {
 	public ResponseEntity<byte[]> downloadDataCategoryFormat(@RequestBody DataCategoryFormatRequest request)
 			throws IOException {
 		return zipResponse(csvDataUploadService.createDataCategoryFormat(request));
+	}
+
+	/**
+	 * 試合予定データ: 試合予定が無い試合を入れたフォーマットのダウンロード（2026-12-02 追加）
+	 * <p>試合予定・リアルタイムデータ突合確認参照の「未来データなし」の試合を処理区分 1 の行にして zip で返す（future_yyyyMMddHHmmss.zip）。</p>
+	 */
+	@PostMapping(value = "/future/format", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<byte[]> downloadFutureFormat(@RequestBody FutureFormatRequest request) throws IOException {
+		return zipResponse(csvDataUploadService.createFutureFormat(request));
 	}
 
 	/**
