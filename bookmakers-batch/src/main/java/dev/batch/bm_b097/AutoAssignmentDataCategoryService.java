@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import dev.batch.b008repository.master.OriginFutureMasterRepository;
 import dev.batch.repository.bm.BookDataRepository;
 import dev.batch.repository.master.FutureMasterRepository;
 import dev.common.constant.MessageCdConst;
@@ -39,6 +40,10 @@ public class AutoAssignmentDataCategoryService {
 
 	@Autowired
 	private FutureMasterRepository futureMasterRepository;
+
+	/** 試合予定を match_id（mid）で引く（B008 と同じ。2026-12-02 追加） */
+	@Autowired
+	private OriginFutureMasterRepository originFutureMasterRepository;
 
 	@Autowired
 	private ManageLoggerComponent manageLoggerComponent;
@@ -120,6 +125,9 @@ public class AutoAssignmentDataCategoryService {
 		    this.futureMasterRepository.updateByGameTeamCategoryWithNotRound(newDataCategory, home, away);
 		}
 
+		// 2026-12-02 追加: ラウンドが付いていない試合に、試合予定（同じ mid）のラウンドを後から付ける
+		backfillRoundsByMatchId(METHOD_NAME);
+
 		// endLog
 		this.manageLoggerComponent.debugEndInfoLog(
 				PROJECT_NAME, CLASS_NAME, METHOD_NAME);
@@ -162,6 +170,46 @@ public class AutoAssignmentDataCategoryService {
 	        return null;
 	    }
 	    return dataCategory.replaceAll("\\s*-\\s*ラウンド.*$", "").trim();
+	}
+
+	/**
+	 * ラウンドが付いていない試合（static_data が「国: リーグ」のまま）に、試合予定のラウンドを後から付ける（2026-12-02 追加）
+	 * <p>試合予定（future_master）の登録が試合より後だと、B008 の取り込み時にラウンドが決まらない
+	 * （例: ジェノア vs ACミラン 2026-11-08。予定の登録は 11-10）。全期間の「ラウンドなし」の試合を match_id 単位で見て、
+	 * 同じ mid の予定が「国: リーグ - ラウンド N」で、国・リーグが今の値と同じときだけ、その試合の行を更新する。
+	 * 別の大会（カップ戦など）・国リーグが違う予定は使わない。同じカードの別シーズンの行は match_id が違うので変わらない。</p>
+	 */
+	private void backfillRoundsByMatchId(String methodName) {
+		List<NoRoundMatch> targets = bookDataRepository.findNoRoundMatches();
+		int matched = 0;
+		int rows = 0;
+		for (NoRoundMatch t : targets) {
+			String future = originFutureMasterRepository.findGameTeamCategoryByMid(t.getMatchId());
+			if (future == null || !roundChk(future)) {
+				continue;
+			}
+			String futureBase = extractLeagueOnly(future);
+			if (!normalize(futureBase).equals(normalize(t.getDataCategory()))
+					|| !future.trim().matches("^.+[:：].+-\\s*ラウンド\\s*[0-9]+$")) {
+				continue;
+			}
+			int n = bookDataRepository.updateRoundByMatchId(t.getMatchId(), t.getDataCategory(), future.trim());
+			if (n > 0) {
+				matched++;
+				rows += n;
+				this.manageLoggerComponent.debugInfoLog(PROJECT_NAME, CLASS_NAME, methodName,
+						MessageCdConst.MCD00099I_LOG, "ラウンド付与: mid=" + t.getMatchId() + " " + t.getDataCategory()
+								+ " -> " + future.trim() + " (" + n + "行)");
+			}
+		}
+		this.manageLoggerComponent.debugInfoLog(PROJECT_NAME, CLASS_NAME, methodName,
+				MessageCdConst.MCD00099I_LOG, "ラウンド付与: 対象 " + targets.size() + " 試合 / 付与 " + matched + " 試合・"
+						+ rows + " 行");
+	}
+
+	/** 比較用（NFKC・空白を詰める） */
+	private static String normalize(String s) {
+		return s == null ? "" : java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC).replaceAll("\\s+", "");
 	}
 
 }

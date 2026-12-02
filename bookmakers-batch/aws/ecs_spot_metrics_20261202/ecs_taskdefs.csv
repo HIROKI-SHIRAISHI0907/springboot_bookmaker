@@ -1,0 +1,16 @@
+﻿family,revision,cpu_units,memory_mb,arch
+bookmakers-batch,14,1024,2048,X86_64
+bookmakers-app,13,512,1024,X86_64
+season-batch,19,1024,4096,X86_64
+team-batch,19,1024,4096,X86_64
+team-member-batch,20,2048,4096,X86_64
+all-league-batch,19,1024,4096,X86_64
+future-batch,22,1024,4096,X86_64
+bm-batch,37,2048,4096,X86_64
+bm-fin-batch,26,1024,3072,X86_64
+bm-detail-data-batch,5,2048,4096,X86_64
+no-game-batch,21,1024,4096,X86_64
+delay-postpone-batch,6,1024,4096,X86_64
+geografic-batch,11,1024,3072,X86_64
+bm-cup-schedule-batch,8,1024,2048,X86_64
+bm-cup-result-batch,5,1024,2048,X86_64

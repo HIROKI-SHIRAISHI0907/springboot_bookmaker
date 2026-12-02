@@ -12,6 +12,7 @@ import org.apache.ibatis.annotations.Update;
 import dev.batch.bm_b010.DataCategoryDTO;
 import dev.batch.bm_b010.SeqKeyDTO;
 import dev.batch.bm_b012.TeamPair;
+import dev.batch.bm_b097.NoRoundMatch;
 import dev.common.entity.DataEntity;
 
 /**
@@ -516,6 +517,41 @@ public interface BookDataRepository {
 	        @Param("dataCategory") String dataCategory,
 	        @Param("homeTeamName") String homeTeamName,
 	        @Param("awayTeamName") String awayTeamName);
+
+	/**
+	 * B097: ラウンドが付いていない試合（「国: リーグ」の形で、match_id があるもの）。2026-12-02 追加
+	 * <p>試合予定（future_master）の登録が試合より後だと、B008 の取り込み時にラウンドが決まらず「国: リーグ」のまま残る。
+	 * その試合を match_id 単位で拾い、後から試合予定のラウンドを付ける。</p>
+	 */
+	@Select("""
+			SELECT
+			    BTRIM(match_id) AS matchId,
+			    BTRIM(data_category) AS dataCategory,
+			    COUNT(*) AS cnt
+			FROM static_data
+			WHERE NULLIF(BTRIM(match_id), '') IS NOT NULL
+			  AND data_category LIKE '%:%'
+			  AND data_category NOT LIKE '%ラウンド%'
+			  AND data_category !~* '^\\s*XXX\\s*:'
+			GROUP BY 1, 2
+			""")
+	List<NoRoundMatch> findNoRoundMatches();
+
+	/**
+	 * B097: 1 試合（match_id）の「国: リーグ」（ラウンドなし）の行を、ラウンド付きの値にする。2026-12-02 追加
+	 * <p>同じ match_id で、data_category が今の値（ラウンドなし）と完全に同じ行だけ。</p>
+	 */
+	@Update("""
+			UPDATE static_data
+			SET data_category = #{newDataCategory},
+			    update_time = CURRENT_TIMESTAMP
+			WHERE BTRIM(match_id) = #{matchId}
+			  AND BTRIM(data_category) = #{currentDataCategory}
+			""")
+	int updateRoundByMatchId(
+	        @Param("matchId") String matchId,
+	        @Param("currentDataCategory") String currentDataCategory,
+	        @Param("newDataCategory") String newDataCategory);
 
 	/**
 	 * seq_key 振り直し対象を取得する。
