@@ -625,4 +625,62 @@ public class FuturesRepository {
 		return masterJdbcTemplate.update(sql, params);
 	}
 
+
+	// ========= シーズン期間（突合確認参照 bm_a011。2026-12-04 追加） =========
+
+	/** 国・リーグのシーズン期間 1 行 */
+	public static class SeasonRange {
+		public String country;
+		public String league;
+		public OffsetDateTime start;
+		public OffsetDateTime end;
+	}
+
+	/**
+	 * 国・リーグのシーズン期間（country_league_season_master。有効で、開始日・終了日の両方があるもの）。
+	 * 試合予定・リアルタイムデータ突合確認参照で、シーズン期間の外の試合を出さないために使う
+	 * （指定日の試合予定一覧 {@code FUTURE_DATE_WHERE} と同じ考え方）。
+	 *
+	 * @param country 国（空なら全部）
+	 */
+	public List<SeasonRange> findSeasonRanges(String country) {
+		String sql = "SELECT BTRIM(country) AS country, BTRIM(league) AS league, start_season_date, end_season_date"
+				+ " FROM country_league_season_master"
+				+ " WHERE del_flg = '0' AND start_season_date IS NOT NULL AND end_season_date IS NOT NULL"
+				+ " AND (CAST(:country AS text) = '' OR BTRIM(country) = CAST(:country AS text))";
+		String c = country == null ? "" : country.trim();
+		return masterJdbcTemplate.query(sql, new MapSqlParameterSource("country", c), (rs, n) -> {
+			SeasonRange r = new SeasonRange();
+			r.country = rs.getString("country");
+			r.league = rs.getString("league");
+			r.start = DateOffsetDecisionUtil.getOffsetDateTime(rs, "start_season_date");
+			r.end = DateOffsetDecisionUtil.getOffsetDateTime(rs, "end_season_date");
+			return r;
+		});
+	}
+
+	// ========= リーグ名の別名（bm_a042。2026-12-04 追加） =========
+
+	/**
+	 * リーグ名の別名を登録する（league_name_alias）。バッチ（B008 / B005）は取り込みのときに
+	 * 「国: 別名 …」を「国: 正しい名前 …」に直す。逆向き（別名 = 正しい名前）の行は無効にする（行ったり来たりしないように）。
+	 *
+	 * @return 登録・更新した行数
+	 */
+	public int upsertLeagueAlias(String country, String aliasLeague, String league) {
+		MapSqlParameterSource p = new MapSqlParameterSource()
+				.addValue("country", country.trim())
+				.addValue("alias", aliasLeague.trim())
+				.addValue("league", league.trim());
+		masterJdbcTemplate.update("UPDATE league_name_alias SET del_flg = '1', update_id = 'A042', update_time = CURRENT_TIMESTAMP"
+				+ " WHERE country = :country AND alias_league = :league AND del_flg = '0'", p);
+		// 前に「別名 → 旧名」としていたものは、新しい名前に向け直す
+		masterJdbcTemplate.update("UPDATE league_name_alias SET league = :league, update_id = 'A042', update_time = CURRENT_TIMESTAMP"
+				+ " WHERE country = :country AND league = :alias AND del_flg = '0'", p);
+		return masterJdbcTemplate.update("INSERT INTO league_name_alias (country, alias_league, league, del_flg,"
+				+ " register_id, register_time, update_id, update_time)"
+				+ " VALUES (:country, :alias, :league, '0', 'A042', CURRENT_TIMESTAMP, 'A042', CURRENT_TIMESTAMP)"
+				+ " ON CONFLICT (country, alias_league) DO UPDATE SET league = EXCLUDED.league, del_flg = '0',"
+				+ " update_id = 'A042', update_time = CURRENT_TIMESTAMP", p);
+	}
 }

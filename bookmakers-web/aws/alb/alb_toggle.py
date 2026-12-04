@@ -118,7 +118,14 @@ def set_services(up):
     for cluster, svc, cnt in SERVICES:
         n = cnt if up else 0
         say("   ECS %s/%s → %d 台" % (cluster, svc, n))
-        aws(["ecs", "update-service", "--cluster", cluster, "--service", svc, "--desired-count", str(n)], mutate=True)
+        args = ["ecs", "update-service", "--cluster", cluster, "--service", svc, "--desired-count", str(n)]
+        if up:
+            # 2026-12-04: 起こすときは新しいデプロイにして、:latest をいまのイメージに解決し直す。
+            #  ECS はデプロイしたときのイメージ（digest）を覚えていて、台数を戻すだけだとそれを取りに行く。
+            #  その後 latest を push し直して古いイメージが ECR のライフサイクルで消えていると
+            #  CannotPullContainerError（... @sha256:... not found）で起動できないため。
+            args.append("--force-new-deployment")
+        aws(args, mutate=True)
 
 
 def status():

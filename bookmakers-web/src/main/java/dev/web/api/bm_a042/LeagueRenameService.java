@@ -22,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>{@link #rename}: 置き換える（static_data → future_master の順）</li>
  * </ul>
  * <p>統計（B011 の CSV・統計テーブル）は旧リーグ名のまま残るので、必要なら置き換え後に作り直す。</p>
+ * <p>2026-12-04: 置き換えたら旧名を別名（league_name_alias）として登録し、これからの取り込み（B008 / B005）でも新しい名前にそろえる。</p>
  * @author shiraishitoshio
  */
 @Slf4j
@@ -76,6 +77,12 @@ public class LeagueRenameService {
 			int f = futuresRepository.renameLeaguePrefix(res.getFromCategory(), res.getToCategory());
 			res.setUpdatedStaticRows(s);
 			res.setUpdatedFutureRows(f);
+			// 2026-12-04: 別名として残す（これからの取り込みも新しい名前にそろえる。失敗しても置き換えは済んでいる）
+			try {
+				futuresRepository.upsertLeagueAlias(req.getCountry(), req.getFromLeague(), req.getToLeague());
+			} catch (RuntimeException e) {
+				log.warn("[LeagueRename] 別名を登録できませんでした（league_name_alias）: {}", e.toString());
+			}
 			res.setMessage("「" + res.getFromCategory() + "」→「" + res.getToCategory() + "」に置き換えました（リアルタイムデータ "
 					+ s + " 行・試合予定 " + f + " 行）");
 			log.info("[LeagueRename] {} -> {} static_data={} future_master={}", res.getFromCategory(), res.getToCategory(), s, f);

@@ -104,6 +104,9 @@ public class IngestedDataService {
 		// groupKey -> 同一試合群の data 件数
 		Map<String, Integer> sameMatchDataCountByGroupKey = new HashMap<>();
 
+		// groupKey -> data の最後の記録時刻（試合予定が無い試合の、シーズン期間の判定に使う。2026-12-04 追加）
+		Map<String, Instant> dataTimeByGroupKey = new HashMap<>();
+
 		// ===== future_master =====
 		// 「国:」で始まるカテゴリの行と、その国のチーム（country_league_master）が出る行を1回の SQL で取得
 		// （data_category に国が付与なしの場合を考慮。以前はチームごとに検索していた）
@@ -157,6 +160,9 @@ public class IngestedDataService {
 			}
 
 			sameMatchDataCountByGroupKey.merge(gk, r.rowCount, Integer::sum);
+			if (r.recordTime != null) {
+				dataTimeByGroupKey.merge(gk, r.recordTime.toInstant(), (a, b) -> a.isAfter(b) ? a : b);
+			}
 
 			IngestedRowDTO row = grouped.get(gk);
 			if (row == null) {
@@ -207,7 +213,20 @@ public class IngestedDataService {
 			}
 		}
 
-		List<IngestedRowDTO> merged = new ArrayList<>(grouped.values());
+		// ===== シーズン期間の外の試合は出さない（2026-12-04 追加。指定日の試合予定一覧と同じ考え方） =====
+		List<FuturesRepository.SeasonRange> seasons = futuresRepository.findSeasonRanges(req.getCountry());
+		List<IngestedRowDTO> merged = new ArrayList<>();
+		for (Map.Entry<String, IngestedRowDTO> e : grouped.entrySet()) {
+			IngestedRowDTO row = e.getValue();
+			Instant t = parseFutureInstantOrNull(row);
+			if (t == null) {
+				t = dataTimeByGroupKey.get(e.getKey());
+			}
+			if (isOutOfSeason(row, t, req.getCountry(), seasons)) {
+				continue;
+			}
+			merged.add(row);
+		}
 
 		// ===== 未開催（試合時間がまだ来ていない）行は、チェックボックスの状態に関わらず常に除外 =====
 		merged = merged.stream()
@@ -423,6 +442,57 @@ public class IngestedDataService {
 	/**
 	 * row の futureTime を Instant にパースする。取得できない／パース失敗の場合は null を返す。
 	 */
+	/**
+	 * シーズン期間の外か（2026-12-04 追加）。
+	 * <ul>
+	 *   <li>カテゴリ「国: リーグ …」の国とリーグ（完全一致、または「リーグ - …」）でシーズンの行を探す。
+	 *       カテゴリに国が無い（「セリエ B」など）ときは、検索した国で探す。</li>
+	 *   <li>シーズンの行が無い（カップ戦など）・試合の時刻が分からない → 外にしない（出す）。</li>
+	 *   <li>シーズンの行があり、どの行の開始日〜終了日にも入らない → 外（出さない）。</li>
+	 *   <li>試合の時刻: 試合予定があれば試合予定時間、無ければリアルタイムデータの最後の記録時刻。</li>
+	 * </ul>
+	 */
+	static boolean isOutOfSeason(IngestedRowDTO row, Instant time, String searchCountry,
+			List<FuturesRepository.SeasonRange> seasons) {
+		if (time == null || seasons == null || seasons.isEmpty()) {
+			return false;
+		}
+		String category = row.getData() != null && trimToNull(row.getData().getDataCategory()) != null
+				? row.getData().getDataCategory()
+				: (row.getFuture() != null ? row.getFuture().getGameTeamCategory() : null);
+		category = trimToNull(category);
+		if (category == null) {
+			return false;
+		}
+		String country;
+		String rest;
+		int colon = category.indexOf(':');
+		if (colon >= 0) {
+			country = category.substring(0, colon).trim();
+			rest = category.substring(colon + 1).trim();
+		} else {
+			country = trimToNull(searchCountry);
+			rest = category;
+		}
+		if (country == null) {
+			return false;
+		}
+		boolean found = false;
+		for (FuturesRepository.SeasonRange s : seasons) {
+			if (s.league == null || s.start == null || s.end == null || !country.equals(s.country)) {
+				continue;
+			}
+			if (!(rest.equals(s.league) || rest.startsWith(s.league + " -"))) {
+				continue;
+			}
+			found = true;
+			if (!time.isBefore(s.start.toInstant()) && !time.isAfter(s.end.toInstant())) {
+				return false;
+			}
+		}
+		return found;
+	}
+
 	private static Instant parseFutureInstantOrNull(IngestedRowDTO row) {
 		String futureTime = (row.getFuture() != null) ? row.getFuture().getFutureTime() : null;
 		if (futureTime == null || futureTime.isBlank()) {
