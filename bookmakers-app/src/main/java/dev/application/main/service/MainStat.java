@@ -134,6 +134,9 @@ public class MainStat implements ServiceIF {
 			List<String> keys = pendingMode ? listPendingKeys() : listTargetKeys(countryLeagueMode, country, league, range);
 			if (keys == null || keys.isEmpty()) {
 				log.info("[MainStat] target keys is empty");
+				if (pendingMode) {
+					reconcileErrors();
+				}
 				return BatchResultConst.BATCH_OK;
 			}
 			log.info("[MainStat] target keys.size = {}", keys.size());
@@ -179,6 +182,12 @@ public class MainStat implements ServiceIF {
 			if (range != null && failed == 0) {
 				markSuccess(range.getTo());
 				log.info("[MainStat] final mark success. seq={}", range.getTo());
+			}
+
+			// 2026-12-04: 前に取り込めなかった CSV が、別の実行で取り込めた・作り直されて無くなった、などで
+			// もう未反映でなくなったら、未反映データ参照の行も自動解決する（未反映の通常の実行のときだけ）
+			if (pendingMode) {
+				reconcileErrors();
 			}
 
 			log.info("[MainStat] 終了 対象={}, 成功={}, 失敗={}", keys.size(), okCount, failed);
@@ -295,6 +304,56 @@ public class MainStat implements ServiceIF {
 	 * フォルダ「国-リーグ-ラウンドN」の最初の "-" までを国、最後の "-" までをリーグ、ファイル名の最初の "-" でホーム・アウェーに分ける
 	 * （名前に "-" を含むチームは分け方がずれることがあるが、記録と自動解決で同じ分け方なので対応はとれる）。
 	 */
+	/**
+	 * 未反映データ参照（BM_B006 の「統計CSVを取り込めません」）の未対応の行のうち、
+	 * その CSV がもう未反映（csv_detail_manage.check_fin_flg = '0'）に残っていないものを対応済みにする（2026-12-04 追加）。
+	 * <ul>
+	 *   <li>取り込めた CSV はその場で対応済みにしている。ここでは、別の実行で取り込めた・B011 で作り直されて CSV の名前が変わった、
+	 *       などで残っていた行を片付ける。</li>
+	 *   <li>まだ未反映の CSV（今回失敗したもの・S3 に無いもの）の行はそのまま。</li>
+	 *   <li>未反映の一覧が取れないときは何もしない。失敗してもバッチは止めない。</li>
+	 * </ul>
+	 */
+	private void reconcileErrors() {
+		try {
+			java.util.Set<String> unresolved = this.analyzeErrorRecorder.findUnresolvedKeys(ERROR_BM);
+			if (unresolved == null || unresolved.isEmpty()) {
+				return;
+			}
+			List<String> stillPending = this.dbRetryExecutor.call("csvDetailManageRepository.findUnfinishedCsvIds(reconcile)",
+					() -> this.csvDetailManageRepository.findUnfinishedCsvIds());
+			if (stillPending == null) {
+				return;
+			}
+			java.util.Set<String> pendingKeys = new java.util.HashSet<>();
+			for (String id : stillPending) {
+				pendingKeys.add(errorKey(errorInfoOfKey(id)));
+			}
+			int n = 0;
+			for (String k : unresolved) {
+				if (pendingKeys.contains(k)) {
+					continue;
+				}
+				String[] p = k.split("\u0000", -1);
+				if (p.length != 4) {
+					continue;
+				}
+				AnalyzeErrorInfo i = AnalyzeErrorInfo.match(null, p[2], p[3]).countryLeague(p[0], p[1]);
+				this.analyzeErrorRecorder.resolve(ERROR_BM, i);
+				n++;
+			}
+			log.info("[MainStat] 未反映データ参照の自動解決（もう未反映でない CSV）: {} 試合", n);
+		} catch (Exception e) {
+			log.warn("[MainStat] 未反映データ参照の自動解決に失敗（処理は続行）: {}", e.toString());
+		}
+	}
+
+	/** {@link dev.application.analyze.common.error.AnalyzeErrorWriter#key} と同じ形 */
+	private static String errorKey(AnalyzeErrorInfo i) {
+		return dev.application.analyze.common.error.AnalyzeErrorWriter.key(i.getCountry(), i.getLeague(),
+				i.getHomeTeamName(), i.getAwayTeamName());
+	}
+
 	static AnalyzeErrorInfo errorInfoOfKey(String key) {
 		String k = key == null ? "" : key.replace('\\', '/');
 		int slash = k.lastIndexOf('/');
