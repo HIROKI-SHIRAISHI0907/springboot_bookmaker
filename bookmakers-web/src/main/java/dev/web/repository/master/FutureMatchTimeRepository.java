@@ -74,6 +74,25 @@ public class FutureMatchTimeRepository {
 				});
 	}
 
+	/**
+	 * 今のシーズンの開始日時（シーズン情報の有効な行で、開始が今より前のうち一番新しいもの。日本時間。無ければ null）。
+	 * 終了済の試合から作るデータ（StaticOverviewSource）の「どの試合から今シーズンか」に使う（2026-12-04 追加）
+	 */
+	public LocalDateTime findSeasonStart(String country, String league) {
+		String sql = """
+				SELECT MAX(start_season_date) AS s
+				FROM country_league_season_master
+				WHERE del_flg = '0' AND start_season_date IS NOT NULL AND start_season_date <= CURRENT_TIMESTAMP
+				  AND normalize(BTRIM(country), NFKC) = normalize(BTRIM(CAST(:country AS text)), NFKC)
+				  AND normalize(BTRIM(league), NFKC) = normalize(BTRIM(CAST(:league AS text)), NFKC)
+				""";
+		List<Timestamp> l = masterJdbcTemplate.query(sql, new MapSqlParameterSource()
+				.addValue("country", country == null ? "" : country)
+				.addValue("league", league == null ? "" : league), (rs, n) -> rs.getTimestamp("s"));
+		Timestamp t = l.isEmpty() ? null : l.get(0);
+		return t == null ? null : t.toInstant().atZone(JST).toLocalDateTime();
+	}
+
 	/** 候補（同じカードの試合予定。新しい順に limit 件。試合日時補正の画面で選ぶ） */
 	@Data
 	@AllArgsConstructor

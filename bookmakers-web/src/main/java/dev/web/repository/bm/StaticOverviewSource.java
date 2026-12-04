@@ -31,7 +31,10 @@ package dev.web.repository.bm;
  * 手動取得（終了済データ取得の取り直し）の record_time は取り直した日なので使わない
  * （前のシーズンの試合を今シーズンに取り直すと、今シーズンの試合に混ざっていた）。
  * 手動取得の行しか無く、試合予定マスタにも無い試合は、日付が分からないので数えない（「試合日時補正」で日時を入れれば数える）。
- * 範囲の始まり（その日以降の試合だけ）は、第 1 節のリアルタイムの行 → 試合予定マスタの第 1 節 の 14 日前。</p>
+ * 範囲の始まり（その日以降の試合だけ）は、シーズン情報の開始日時の 1 日前（2026-12-04 追加）→
+ * 第 1 節の各試合の最初のリアルタイムの行のうち一番新しいもの → 試合予定マスタの第 1 節 の 14 日前。
+ * （2026-12-04 変更: 以前は第 1 節のリアルタイムの行の一番新しい record_time を使っていたため、
+ *   第 1 節を後から取り直した行（手動取得でない行）があると始まりが後ろにずれ、J3 の第 1〜3 節が丸ごと抜けていた）</p>
  * 取れていない試合があると、勝ち点などは実際より少なくなる（画面に注意書きを出す）。
  * :country / :league / :futureJson（{@link StaticFutureTimes#json}）のパラメータを使う。
  * @author shiraishitoshio
@@ -126,9 +129,11 @@ public final class StaticOverviewSource {
 			+ " SELECT x.mid, CAST(x.t AS timestamp) AS t, x.r"
 			+ " FROM json_to_recordset(CAST(:" + StaticFutureTimes.PARAM + " AS json)) AS x(mid text, t text, r integer)"
 			+ "), st AS ("
-			+ " SELECT COALESCE(MAX(record_time) FILTER (WHERE round_no = 1 AND NOT manual) - INTERVAL '14 days',"
+			+ " SELECT COALESCE((SELECT MAX(t) FROM f WHERE mid = '" + StaticFutureTimes.SEASON_START_MID + "') - INTERVAL '1 day',"
+			+ "                 (SELECT MAX(ft) FROM (SELECT MIN(record_time) AS ft FROM y WHERE round_no = 1 AND NOT manual"
+			+ "                    GROUP BY COALESCE(match_id, home_team_name || '|' || away_team_name)) q) - INTERVAL '14 days',"
 			+ "                 (SELECT MAX(t) FROM f WHERE r = 1 AND t <= CURRENT_TIMESTAMP) - INTERVAL '14 days',"
-			+ "                 CURRENT_TIMESTAMP - INTERVAL '" + WINDOW_DAYS + " days') AS from_time FROM y"
+			+ "                 CURRENT_TIMESTAMP - INTERVAL '" + WINDOW_DAYS + " days') AS from_time"
 			+ "), z AS ("
 			+ " SELECT y.*, " + matchKeyExpr("y.home_team_name", "y.away_team_name", "y.match_id", "y.round_no") + " AS mk"
 			+ " FROM y"
