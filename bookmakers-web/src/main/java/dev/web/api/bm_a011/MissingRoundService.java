@@ -20,12 +20,14 @@ import lombok.RequiredArgsConstructor;
 /**
  * ラウンドが欠けているチームの一覧 CSV（突合確認参照。2026-12-04 追加）
  *
- * <p>未来データもリアルタイムデータも無い試合は、どの画面にも出てこない。そこで「このチームはどのラウンドが無いか」を出す。</p>
+ * <p>「このチームはどのラウンドのリアルタイムデータが無いか」を出す。</p>
  * <ol>
  *   <li>対象: 国・リーグを指定すればそのリーグ、空ならスクレイピング対象の全リーグ（シーズン情報があるもの）。</li>
- *   <li>あるラウンド: リアルタイムデータ（そのシーズンの試合 = match_season）と、試合予定（シーズン開始から今まで）の
- *       カテゴリ「国: リーグ - ラウンド N」に出てくるチーム × ラウンド。</li>
- *   <li>確かめる範囲: 1 〜 そのリーグで出てきた一番大きいラウンド。</li>
+ *   <li>あるラウンド: リアルタイムデータ（そのシーズンの試合 = match_season。まだ match_season に無い試合は
+ *       シーズン開始の 14 日前以降に取れた行）のカテゴリ「国: リーグ - ラウンド N」に出てくるチーム × ラウンド。</li>
+ *   <li>試合予定（シーズン開始から今まで）にあるラウンドは「予定はあるがデータが無い」として分けて出す
+ *       （2026-12-04 変更: 以前は試合予定にあれば「ある」とみなしていたため、データが取れていないラウンドが出てこなかった）。</li>
+ *   <li>確かめる範囲: 1 〜 そのリーグのデータ・試合予定で出てきた一番大きいラウンド。</li>
  *   <li>チーム: チームマスタのそのリーグのチーム（有効な行。無ければシーズン終了で無効になった行）。
  *       1 ラウンドも出てこないチームは、チーム名の表記ゆれかもしれないので備考に書く。</li>
  * </ol>
@@ -42,7 +44,8 @@ public class MissingRoundService {
 	/** CSV（UTF-8 BOM 付き・CRLF） */
 	public byte[] csv(String country, String league) {
 		List<String[]> rows = new ArrayList<>();
-		rows.add(new String[] { "国", "リーグ", "シーズン", "チーム", "欠けているラウンド", "欠けている数", "試合のあるラウンド数", "確かめた最終ラウンド", "備考" });
+		rows.add(new String[] { "国", "リーグ", "シーズン", "チーム", "欠けているラウンド", "欠けている数",
+				"うち予定はあるがデータが無い", "うち予定も無い", "データのあるラウンド数", "確かめた最終ラウンド", "備考" });
 		for (LeagueSeason ls : masterRepository.findLeagueSeasons(country, league)) {
 			rows.addAll(rowsOf(ls));
 		}
@@ -67,41 +70,51 @@ public class MissingRoundService {
 
 	private List<String[]> rowsOf(LeagueSeason ls) {
 		List<String[]> out = new ArrayList<>();
-		List<TeamRound> found = new ArrayList<>();
-		if (ls.seasonYear != null) {
-			found.addAll(bmRepository.findDataTeamRounds(ls.country, ls.league, ls.seasonYear));
-		}
+		Map<String, TreeSet<Integer>> data = new HashMap<>();
+		Map<String, TreeSet<Integer>> scheduled = new HashMap<>();
+		int maxRound = collect(bmRepository.findDataTeamRounds(ls.country, ls.league, ls.seasonYear, ls.start), data);
 		if (ls.start != null) {
-			found.addAll(masterRepository.findFutureTeamRounds(ls.country, ls.league, ls.start));
-		}
-		int maxRound = 0;
-		Map<String, TreeSet<Integer>> roundsByTeam = new HashMap<>();
-		for (TeamRound t : found) {
-			if (t.team == null || t.round <= 0) {
-				continue;
-			}
-			maxRound = Math.max(maxRound, t.round);
-			roundsByTeam.computeIfAbsent(key(t.team), k -> new TreeSet<>()).add(t.round);
+			maxRound = Math.max(maxRound, collect(masterRepository.findFutureTeamRounds(ls.country, ls.league, ls.start), scheduled));
 		}
 		if (maxRound == 0) {
+			out.add(new String[] { ls.country, ls.league, nvl(ls.seasonYear), "", "", "", "", "", "0", "0",
+					"このシーズンのリアルタイムデータも試合予定も 1 件も見つからない（シーズン開始日・カテゴリのリーグ名を確認）" });
 			return out;
 		}
 		for (String team : masterRepository.findTeams(ls.country, ls.league)) {
-			TreeSet<Integer> has = roundsByTeam.getOrDefault(key(team), new TreeSet<>());
+			TreeSet<Integer> has = data.getOrDefault(key(team), new TreeSet<>());
+			TreeSet<Integer> plan = scheduled.getOrDefault(key(team), new TreeSet<>());
 			List<Integer> missing = new ArrayList<>();
+			List<Integer> planned = new ArrayList<>();
+			List<Integer> unplanned = new ArrayList<>();
 			for (int r = 1; r <= maxRound; r++) {
 				if (!has.contains(r)) {
 					missing.add(r);
+					(plan.contains(r) ? planned : unplanned).add(r);
 				}
 			}
 			if (missing.isEmpty()) {
 				continue;
 			}
 			out.add(new String[] { ls.country, ls.league, nvl(ls.seasonYear), team, ranges(missing),
-					String.valueOf(missing.size()), String.valueOf(has.size()), String.valueOf(maxRound),
-					has.isEmpty() ? "1 ラウンドも出てこない（データのチーム名がマスタと違う・今シーズンは別のリーグ、など）" : "" });
+					String.valueOf(missing.size()), ranges(planned), ranges(unplanned), String.valueOf(has.size()),
+					String.valueOf(maxRound),
+					has.isEmpty() ? "1 ラウンドもデータが無い（データのチーム名がマスタと違う・今シーズンは別のリーグ、など）" : "" });
 		}
 		return out;
+	}
+
+	/** チーム → ラウンドの集合に入れる。戻り値は一番大きいラウンド */
+	private static int collect(List<TeamRound> list, Map<String, TreeSet<Integer>> into) {
+		int max = 0;
+		for (TeamRound t : list) {
+			if (t.team == null || t.round <= 0) {
+				continue;
+			}
+			max = Math.max(max, t.round);
+			into.computeIfAbsent(key(t.team), k -> new TreeSet<>()).add(t.round);
+		}
+		return max;
 	}
 
 	/** [1,2,3,5,7,8] → "1-3 5 7-8" */
