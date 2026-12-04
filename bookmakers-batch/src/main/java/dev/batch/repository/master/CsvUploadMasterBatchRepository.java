@@ -138,14 +138,21 @@ public interface CsvUploadMasterBatchRepository {
 	/**
 	 * データカテゴリ統一（2026-10-24 追加）: チームが その国・リーグに有効（del_flg = '0'）で登録されている件数。
 	 * 新しいデータカテゴリの「国: リーグ」と country_league_master の整合性チェックに使う。
+	 * <p>2026-12-04 変更: 有効な行が 1 つも無いチーム（シーズン終了で無効になったリーグのチーム）は、
+	 * 無効な行（del_flg = '1'）も数える。web のデータカテゴリ統一管理のマスタ照合（LeagueCandidateResolver）と同じ考え方。
+	 * 有効な行があるチーム（リーグを移ったチームなど）は今までどおり有効な行だけ。</p>
 	 */
 	@Select("""
 			SELECT COUNT(*)
-			  FROM country_league_master
-			 WHERE normalize(BTRIM(country), NFKC) = normalize(BTRIM(#{country}), NFKC)
-			   AND normalize(BTRIM(league), NFKC) = normalize(BTRIM(#{league}), NFKC)
-			   AND normalize(BTRIM(team), NFKC) = normalize(BTRIM(#{team}), NFKC)
-			   AND del_flg = '0'
+			  FROM country_league_master m
+			 WHERE normalize(BTRIM(m.country), NFKC) = normalize(BTRIM(#{country}), NFKC)
+			   AND normalize(BTRIM(m.league), NFKC) = normalize(BTRIM(#{league}), NFKC)
+			   AND normalize(BTRIM(m.team), NFKC) = normalize(BTRIM(#{team}), NFKC)
+			   AND (m.del_flg = '0'
+			        OR NOT EXISTS (
+			            SELECT 1 FROM country_league_master a
+			             WHERE normalize(BTRIM(a.team), NFKC) = normalize(BTRIM(#{team}), NFKC)
+			               AND a.del_flg = '0'))
 			""")
 	int countActiveTeamLeague(@Param("country") String country, @Param("league") String league, @Param("team") String team);
 

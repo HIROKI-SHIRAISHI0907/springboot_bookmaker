@@ -39,6 +39,10 @@ public class RealDataBatch extends AbstractJobBatchTemplate {
 	@Autowired
 	private OriginService originService;
 
+	/** 試合ごとのシーズン（2026-12-04 追加） */
+	@Autowired
+	private dev.batch.service.MatchSeasonService matchSeasonService;
+
 	@Override
 	protected String batchCode() {
 		return BATCH_CODE;
@@ -67,6 +71,15 @@ public class RealDataBatch extends AbstractJobBatchTemplate {
 			int rc = this.originService.execute();
 			if (rc != 0) {
 				throw new IllegalStateException("OriginService が " + rc + " を返しました");
+			}
+			// 2026-12-04: まだシーズンが決まっていない試合のシーズンを決める（失敗しても B008 は止めない）
+			try {
+				dev.batch.service.MatchSeasonService.Result r = this.matchSeasonService.assignMissing();
+				this.manageLoggerComponent.debugInfoLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME,
+						dev.common.constant.MessageCdConst.MCD00099I_LOG, "match_season: " + r);
+			} catch (RuntimeException e) {
+				this.manageLoggerComponent.debugErrorLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME, ERROR_CODE, e,
+						"match_season の更新に失敗（B008 は続ける）");
 			}
 		} catch (Exception e) {
 			this.manageLoggerComponent.debugErrorLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME, ERROR_CODE, e);
