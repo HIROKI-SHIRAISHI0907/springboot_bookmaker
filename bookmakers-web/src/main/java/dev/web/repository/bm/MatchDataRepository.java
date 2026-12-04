@@ -189,6 +189,42 @@ public class MatchDataRepository {
 
 
     /**
+     * 指定した matchId 群の、試合の段階ごとの有無（2026-12-04 追加。統計CSV作成非対象の理由の表示用）。
+     * 値は [前半の時間, ハーフタイム, 後半の時間, 終了済] の有無。データの無い matchId は入らない。
+     */
+    public java.util.Map<String, boolean[]> findPhaseFlags(List<String> matchIds) {
+        java.util.Map<String, boolean[]> out = new java.util.HashMap<>();
+        if (matchIds == null || matchIds.isEmpty()) {
+            return out;
+        }
+        String sql = """
+            WITH t AS (
+                SELECT
+                    match_id,
+                    TRIM(times) AS times,
+                    CAST(SUBSTRING(TRIM(times) FROM '^([0-9]+)') AS INTEGER) AS minute
+                FROM static_data
+                WHERE match_id IN (:matchIds)
+                  AND times IS NOT NULL
+                  AND TRIM(times) <> ''
+            )
+            SELECT match_id,
+                   BOOL_OR(minute BETWEEN 0 AND 45) AS first_half,
+                   BOOL_OR(times = 'ハーフタイム') AS half_time,
+                   BOOL_OR(minute >= 46) AS second_half,
+                   BOOL_OR(times = '終了済') AS finished
+            FROM t
+            GROUP BY match_id
+        """;
+        bmJdbcTemplate.query(sql, new MapSqlParameterSource().addValue("matchIds", matchIds), rs -> {
+            out.put(rs.getString("match_id"), new boolean[] {
+                    rs.getBoolean("first_half"), rs.getBoolean("half_time"),
+                    rs.getBoolean("second_half"), rs.getBoolean("finished") });
+        });
+        return out;
+    }
+
+    /**
      * 指定日（日本時間 0:00〜翌 0:00）のパラメータ。DateOffsetDecisionUtil で日本時間の境目を作る
      * （接続のタイムゾーンに左右されない。2026-11-04 変更）。
      */

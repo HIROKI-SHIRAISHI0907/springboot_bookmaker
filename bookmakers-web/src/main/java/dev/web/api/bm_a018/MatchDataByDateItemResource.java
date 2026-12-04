@@ -32,4 +32,7 @@ public class MatchDataByDateItemResource {
     /** CSV作成ステータス: CREATED(作成済) / TARGET(作成対象) / NOT_TARGET(作成非対象) */
     private String csvStatus;
 
+    /** 統計CSVの状態の説明（画面のホバー。作成非対象の理由など。2026-12-04 追加） */
+    private String csvReason;
+
 }
