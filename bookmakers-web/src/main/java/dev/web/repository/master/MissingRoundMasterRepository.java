@@ -42,6 +42,8 @@ public class MissingRoundMasterRepository {
 	public static class TeamRound {
 		public String team;
 		public int round;
+		/** 試合予定の日時が今より前か（リアルタイムデータは常に true。2026-12-04 追加） */
+		public boolean past = true;
 	}
 
 	/**
@@ -84,17 +86,19 @@ public class MissingRoundMasterRepository {
 	}
 
 	/**
-	 * 試合予定の「チーム × ラウンド」（シーズン開始の 1 日前から今まで。カテゴリ「国: リーグ - ラウンド N」）
+	 * 試合予定の「チーム × ラウンド」（シーズン開始の 1 日前から。カテゴリ「国: リーグ - ラウンド N」）。
+	 * 2026-12-04 変更: これからの試合（延期で後ろにずれた試合など）も返す（past = false）
 	 */
 	public List<TeamRound> findFutureTeamRounds(String country, String league, OffsetDateTime start) {
-		String sql = "SELECT DISTINCT x.team, x.round FROM ("
+		String sql = "SELECT x.team, x.round, BOOL_OR(x.future_time <= CURRENT_TIMESTAMP) AS past FROM ("
 				+ "  SELECT BTRIM(home_team_name) AS team, CAST(substring(game_team_category from ' - ラウンド ([0-9]+)$') AS int) AS round,"
 				+ "         future_time FROM future_master WHERE game_team_category LIKE :prefix"
 				+ "  UNION ALL"
 				+ "  SELECT BTRIM(away_team_name), CAST(substring(game_team_category from ' - ラウンド ([0-9]+)$') AS int),"
 				+ "         future_time FROM future_master WHERE game_team_category LIKE :prefix"
 				+ ") x"
-				+ " WHERE x.round IS NOT NULL AND x.future_time >= :from AND x.future_time <= CURRENT_TIMESTAMP";
+				+ " WHERE x.round IS NOT NULL AND x.future_time >= :from"
+				+ " GROUP BY x.team, x.round";
 		MapSqlParameterSource p = new MapSqlParameterSource()
 				.addValue("prefix", country + ": " + league + " - ラウンド %")
 				.addValue("from", start.minusDays(1));
@@ -103,6 +107,7 @@ public class MissingRoundMasterRepository {
 			TeamRound t = new TeamRound();
 			t.team = rs.getString("team");
 			t.round = rs.getInt("round");
+			t.past = rs.getBoolean("past");
 			out.add(t);
 		});
 		return out;
