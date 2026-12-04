@@ -43,13 +43,13 @@ public class UpcomingBadgeMasterRepository {
 		this.masterJdbcTemplate = masterJdbcTemplate;
 	}
 
-	/** 圏の設定（設定が無ければ null） */
+	/** 圏の設定とリーグレベル・チーム数（圏が未設定なら 4 つとも 0。取れなければ null） */
 	public ZoneRow findZone(String country, String league) {
 		String sql = "SELECT z.top_count, z.top_po_count, z.bottom_po_count, z.bottom_count,"
 				+ " (SELECT MIN(league_level) FROM country_league_master WHERE " + K_COUNTRY + " AND " + K_LEAGUE + ") AS league_level,"
 				+ " (SELECT COUNT(DISTINCT team) FROM country_league_master WHERE " + K_COUNTRY + " AND " + K_LEAGUE
 				+ "   AND del_flg = '0')::INTEGER AS team_count"
-				+ " FROM league_zone_master z WHERE "
+				+ " FROM (SELECT 1) AS one LEFT JOIN league_zone_master z ON "
 				+ K_COUNTRY.replace("BTRIM(country)", "BTRIM(z.country)") + " AND " + K_LEAGUE.replace("BTRIM(league)", "BTRIM(z.league)")
 				+ " LIMIT 1";
 		try {

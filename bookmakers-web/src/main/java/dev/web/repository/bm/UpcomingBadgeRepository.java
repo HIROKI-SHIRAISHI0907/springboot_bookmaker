@@ -2,6 +2,7 @@ package dev.web.repository.bm;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -10,6 +11,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import dev.common.util.DateOffsetDecisionUtil;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 
@@ -19,6 +21,7 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>{@link #findMatches}: チームのシーズンの試合（surface_overview_match。B006 の BM_M031。ラウンド番号のある試合）</li>
  *   <li>{@link #findMetric}: リーグ内の順位を付ける数値（チーム × 値 × 試合数）。統計のビュー（ha = '*'）から</li>
  *   <li>{@link #findStyleLabel}: チームのスタイル（team_style_profile.style_label）</li>
+ *   <li>{@link #findTable}: リーグの勝ち点表（予定の試合のラウンドより前。2026-12-04 追加）</li>
  * </ul>
  * 国・リーグ・チーム名は前後空白を除いて NFKC 正規化して比べる（UpcomingDetailRepository と同じ）。
  * 統計がまだ無いリーグは season = {@link StaticOverviewSource#SEASON}（終了済の試合から作ったデータ）。
@@ -45,6 +48,27 @@ public class UpcomingBadgeRepository {
 		private Timestamp matchTime;
 		/** サイト表示の順位（試合終了の時点。取れなければ null。2026-11-28 追加） */
 		private Integer teamRank;
+		/** 前半の得点・失点（分からなければ null。2026-12-04 追加） */
+		private Integer goalsFor1st;
+		private Integer goalsAgainst1st;
+		/** リードした時間があったか（2026-12-04 追加） */
+		private boolean everLed;
+		/** 試合日（日本時間。2026-12-04 追加） */
+		private LocalDate matchDate;
+	}
+
+	/** 勝ち点表の 1 チーム（2026-12-04 追加） */
+	@Data
+	public static class TableRow {
+		private String team;
+		private int played;
+		private int points;
+		private int goalDiff;
+		private int goalsFor;
+		/** 反映済みのラウンドの数（同じラウンドが 2 つあっても 1） */
+		private int rounds;
+		/** シーズンの総ラウンド数（分からなければ null） */
+		private Integer totalRounds;
 	}
 
 	/** リーグ内の数値 1 チーム分 */
@@ -75,7 +99,20 @@ public class UpcomingBadgeRepository {
 		SAVE_RATE(Where.view("team_defense_stats", "save_rate", "match_count")),
 		SCORED_FIRST(Where.view("team_goal_timing_stats", "scored_first_rate", "match_count")),
 		LATE_GOALS(Where.view("team_goal_timing_stats", "CASE WHEN match_count > 0 THEN late_goals::NUMERIC / match_count END", "match_count")),
-		LATE_CONCEDED(Where.view("team_goal_timing_stats", "CASE WHEN match_count > 0 THEN late_goals_conceded::NUMERIC / match_count END", "match_count"));
+		LATE_CONCEDED(Where.view("team_goal_timing_stats", "CASE WHEN match_count > 0 THEN late_goals_conceded::NUMERIC / match_count END", "match_count")),
+		/** 得失点差（合計。2026-12-04 追加） */
+		GOAL_DIFF(Where.count("SUM(goals_for - goals_against)")),
+		/** 逆転勝ちの数（2026-12-04 追加） */
+		COMEBACK_WINS(Where.count("COUNT(*) FILTER (WHERE result = 'W' AND flow_known AND ever_trailed)")),
+		/** 逆転負けの数（2026-12-04 追加） */
+		COMEBACK_LOSSES(Where.count("COUNT(*) FILTER (WHERE result = 'L' AND flow_known AND ever_led)")),
+		/** 退場者の数（static_data の最後の赤カード数を試合ごとに足す。統計のあるリーグだけ。2026-12-04 追加） */
+		RED_CARDS("SELECT MAX(s.team) AS team, SUM(COALESCE(r.rc, 0))::NUMERIC AS value, COUNT(*)::INTEGER AS match_count"
+				+ " FROM surface_overview_match AS s LEFT JOIN LATERAL ("
+				+ "   SELECT MAX(CASE WHEN BTRIM(CAST(CASE WHEN s.ha = 'H' THEN d.home_red_card ELSE d.away_red_card END AS text)) ~ '^[0-9]+$'"
+				+ "     THEN BTRIM(CAST(CASE WHEN s.ha = 'H' THEN d.home_red_card ELSE d.away_red_card END AS text))::INTEGER END) AS rc"
+				+ "   FROM static_data d WHERE BTRIM(d.match_id) = BTRIM(s.match_id)) r ON TRUE"
+				+ Where.LEAGUE + " GROUP BY " + Where.key("s.team"));
 
 		private final String sql;
 
@@ -93,6 +130,12 @@ public class UpcomingBadgeRepository {
 		static final String LEAGUE = " WHERE season = :season"
 				+ " AND " + key("country") + " = " + key("CAST(:country AS text)")
 				+ " AND " + key("league") + " = " + key("CAST(:league AS text)");
+
+		/** surface_overview_match のチームごとの集計（2026-12-04 追加） */
+		static String count(String valueExpr) {
+			return "SELECT MAX(team) AS team, (" + valueExpr + ")::NUMERIC AS value, COUNT(*)::INTEGER AS match_count"
+					+ " FROM surface_overview_match" + LEAGUE + " GROUP BY " + key("team");
+		}
 
 		static String view(String view, String valueExpr, String countCol) {
 			return "SELECT team, (" + valueExpr + ")::NUMERIC AS value, " + countCol + "::INTEGER AS match_count"
@@ -114,7 +157,7 @@ public class UpcomingBadgeRepository {
 	/** チームのシーズンの試合（ラウンド番号のあるものだけ。ラウンド → 試合日時の順） */
 	public List<MatchRow> findMatches(String country, String league, String season, String team) {
 		String sql = "SELECT round_no, ha, opponent, result, goals_for, goals_against, phase, first_goal,"
-				+ " flow_known, ever_trailed, match_time, team_rank"
+				+ " flow_known, ever_trailed, match_time, team_rank, goals_for_1st, goals_against_1st, ever_led"
 				+ " FROM " + StaticOverviewSource.from(season) + Where.LEAGUE
 				+ " AND " + Where.key("team") + " = " + Where.key("CAST(:team AS text)")
 				+ " AND round_no IS NOT NULL"
@@ -143,6 +186,10 @@ public class UpcomingBadgeRepository {
 			r.setMatchTime(rs.getTimestamp("match_time"));
 			int tr = rs.getInt("team_rank");
 			r.setTeamRank(rs.wasNull() ? null : tr);
+			r.setGoalsFor1st((Integer) rs.getObject("goals_for_1st", Integer.class));
+			r.setGoalsAgainst1st((Integer) rs.getObject("goals_against_1st", Integer.class));
+			r.setEverLed(rs.getBoolean("ever_led"));
+			r.setMatchDate(DateOffsetDecisionUtil.getJstDate(rs, "match_time"));
 			return r;
 		});
 	}
@@ -152,7 +199,7 @@ public class UpcomingBadgeRepository {
 		String sql = metric.sql;
 		if (StaticOverviewSource.isStatic(season)) {
 			// 終了済の試合から作ったデータで出せるのは得点・失点だけ（統計のビューはまだ無い）
-			if (!sql.contains("FROM surface_overview_match")) {
+			if (!sql.contains("FROM surface_overview_match") || metric == Metric.RED_CARDS) {
 				return List.of();
 			}
 			sql = sql.replace("FROM surface_overview_match", "FROM " + StaticOverviewSource.from(season));
@@ -174,6 +221,35 @@ public class UpcomingBadgeRepository {
 			return out;
 		} catch (Exception e) {
 			log.warn("[UpcomingBadge] {} を取れませんでした e={}", metric, e.toString());
+			return List.of();
+		}
+	}
+
+	/**
+	 * リーグの勝ち点表（ラウンド番号のある試合。beforeRound があればそれより前のラウンドだけ。2026-12-04 追加）
+	 */
+	public List<TableRow> findTable(String country, String league, String season, Integer beforeRound) {
+		boolean st = StaticOverviewSource.isStatic(season);
+		String sql = "SELECT MAX(team) AS team, COUNT(*)::INTEGER AS played, COALESCE(SUM(points), 0)::INTEGER AS points,"
+				+ " COALESCE(SUM(goals_for - goals_against), 0)::INTEGER AS goal_diff, COALESCE(SUM(goals_for), 0)::INTEGER AS goals_for,"
+				+ " COUNT(DISTINCT round_no)::INTEGER AS rounds, " + (st ? "NULL::INTEGER" : "MAX(total_rounds)::INTEGER") + " AS total_rounds"
+				+ " FROM " + StaticOverviewSource.from(season) + Where.LEAGUE
+				+ " AND round_no IS NOT NULL AND (CAST(:before AS integer) IS NULL OR round_no < CAST(:before AS integer))"
+				+ " GROUP BY " + Where.key("team");
+		try {
+			return bmJdbcTemplate.query(sql, params(country, league, season).addValue("before", beforeRound), (rs, n) -> {
+				TableRow r = new TableRow();
+				r.setTeam(rs.getString("team"));
+				r.setPlayed(rs.getInt("played"));
+				r.setPoints(rs.getInt("points"));
+				r.setGoalDiff(rs.getInt("goal_diff"));
+				r.setGoalsFor(rs.getInt("goals_for"));
+				r.setRounds(rs.getInt("rounds"));
+				r.setTotalRounds((Integer) rs.getObject("total_rounds", Integer.class));
+				return r;
+			});
+		} catch (Exception e) {
+			log.warn("[UpcomingBadge] 勝ち点表を取れませんでした e={}", e.toString());
 			return List.of();
 		}
 	}
