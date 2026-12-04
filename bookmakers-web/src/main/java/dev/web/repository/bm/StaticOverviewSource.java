@@ -17,7 +17,8 @@ package dev.web.repository.bm;
  *       ラウンド 1 の日付は手動取得（add_manual_flg = '1'）の行を見ない（record_time が取り直した日で、試合の日ではないため。
  *       見ると開始が後ろにずれて、前半の節が丸ごと抜けていた。2026-11-29 修正）。</li>
  *   <li>1 試合 = match_id（無ければ ホーム・アウェー・ラウンド）。終了済（またはペナルティ）の行がある試合だけ。行は通番の数値順。</li>
- *   <li>スコア: ペナルティ以外で、スコアの入った最後の行。PK: ペナルティの最後の行（試合本体が同点のときだけ）。</li>
+ *   <li>スコア: 終了済の行のスコア（2026-12-05 追加）。無ければペナルティ以外で、スコアの入った最後の行。
+ *       PK: ペナルティの最後の行（試合本体が同点のときだけ）。</li>
  *   <li>前半: 最初のハーフタイム（第一ハーフ）の行（最終スコア以下のときだけ）。後半 = 最終 − 前半。</li>
  *   <li>先制: 両者無得点 N / 最初に点が入った行が片方だけなら T / O / それ以外 U。</li>
  *   <li>推移が分かる（flow_known）: ペナルティ以外の行が 2 行以上。リードされた（ever_trailed）: どこかの行で負けていた。</li>
@@ -141,8 +142,11 @@ public final class StaticOverviewSource {
 			+ " SELECT mk, MAX(round_no) AS round_no, MAX(country) AS country, MAX(league) AS league, MAX(match_id) AS match_id,"
 			+ "  (ARRAY_AGG(home_team_name " + ORDER_DESC + ") FILTER (WHERE NOT pk))[1] AS home,"
 			+ "  (ARRAY_AGG(away_team_name " + ORDER_DESC + ") FILTER (WHERE NOT pk))[1] AS away,"
-			+ "  (ARRAY_AGG(hs " + ORDER_DESC + ") FILTER (WHERE NOT pk AND hs IS NOT NULL AND aws IS NOT NULL))[1] AS fh,"
-			+ "  (ARRAY_AGG(aws " + ORDER_DESC + ") FILTER (WHERE NOT pk AND hs IS NOT NULL AND aws IS NOT NULL))[1] AS fa,"
+			// 最終スコア: 終了済の行のスコア（一番新しく取った行）を優先。無ければペナルティ以外でスコアの入った最後の行（2026-12-05 変更）
+			+ "  COALESCE((ARRAY_AGG(hs ORDER BY record_time DESC) FILTER (WHERE times = '終了済' AND hs IS NOT NULL AND aws IS NOT NULL))[1],"
+			+ "           (ARRAY_AGG(hs " + ORDER_DESC + ") FILTER (WHERE NOT pk AND hs IS NOT NULL AND aws IS NOT NULL))[1]) AS fh,"
+			+ "  COALESCE((ARRAY_AGG(aws ORDER BY record_time DESC) FILTER (WHERE times = '終了済' AND hs IS NOT NULL AND aws IS NOT NULL))[1],"
+			+ "           (ARRAY_AGG(aws " + ORDER_DESC + ") FILTER (WHERE NOT pk AND hs IS NOT NULL AND aws IS NOT NULL))[1]) AS fa,"
 			+ "  (ARRAY_AGG(hs " + ORDER_ASC + ") FILTER (WHERE NOT pk AND times IN ('ハーフタイム', '第一ハーフ') AND hs IS NOT NULL AND aws IS NOT NULL))[1] AS hh,"
 			+ "  (ARRAY_AGG(aws " + ORDER_ASC + ") FILTER (WHERE NOT pk AND times IN ('ハーフタイム', '第一ハーフ') AND hs IS NOT NULL AND aws IS NOT NULL))[1] AS hta,"
 			+ "  (ARRAY_AGG(hs " + ORDER_ASC + ") FILTER (WHERE NOT pk AND hs + aws > 0))[1] AS f1h,"

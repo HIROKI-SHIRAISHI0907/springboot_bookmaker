@@ -884,7 +884,9 @@ public class BookDataRepository {
 				    MAX(record_time) AS record_time,
 				    COUNT(*) AS row_count,
 				    BOOL_OR(
-				        btrim(times) = :fin
+				        (btrim(times) = :fin
+				         AND COALESCE(btrim(home_score), '') ~ '^[0-9]+$'
+				         AND COALESCE(btrim(away_score), '') ~ '^[0-9]+$')
 				        OR regexp_replace(times, '\\s', '', 'g') LIKE '%ペナルティ%'
 				    ) AS finished
 				FROM static_data
@@ -934,7 +936,8 @@ public class BookDataRepository {
 		public String matchId;
 		/** findDataGroupedForIngest のみ: まとめた行数 */
 		public int rowCount = 1;
-		/** findDataGroupedForIngest のみ: 終了済（またはペナルティ）の行があるか */
+		/** findDataGroupedForIngest のみ: 終了済（またはペナルティ）の行があるか。
+		 *  2026-12-05 変更: 終了済の行はスコアが入っているものだけ（スコアが空なら「なし」にして、終了済データ取得で取り直せるように） */
 		public boolean finished;
 	}
 
