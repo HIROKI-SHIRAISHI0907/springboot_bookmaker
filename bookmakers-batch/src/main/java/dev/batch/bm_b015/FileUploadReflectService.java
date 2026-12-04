@@ -394,7 +394,8 @@ public class FileUploadReflectService {
 		String startRaw = r.get(FileUploadBatchConst.COL_START_SEASON_DATE);
 		String endRaw = r.get(FileUploadBatchConst.COL_END_SEASON_DATE);
 		String start = toTimestamp(startRaw, "シーズン開始日", key);
-		String end = toTimestamp(endRaw, "シーズン終了日", key);
+		// 2026-12-04: 終了日が日付だけなら、その日の 23:59:59（以前は 0:00 になり、最終日の試合が期間外になっていた）
+		String end = toEndTimestamp(endRaw, "シーズン終了日", key);
 		String round = r.get(FileUploadBatchConst.COL_ROUND);
 		String path = r.get(FileUploadBatchConst.COL_PATH);
 		String icon = r.get(FileUploadBatchConst.COL_ICON);
@@ -954,6 +955,20 @@ public class FileUploadReflectService {
 	 * <p>yyyy-MM-dd / yyyy/MM/dd、時刻 HH:mm / HH:mm:ss、間は空白か T。月日・時は 1 桁も可（web と同じ読み方）。</p>
 	 * @return 空なら null
 	 */
+	/**
+	 * シーズン終了日用（2026-12-04 追加）: 日付だけ（時刻なし）なら、その日の 23:59:59。時刻付きはそのまま。
+	 * 既存のシーズン（画面・バッチで登録したもの）は終了日を 23:59:59 で持っているのに合わせる。
+	 */
+	static String toEndTimestamp(String value, String label, String key) {
+		String s = value == null ? "" : value.strip().replace('/', '-').replace('T', ' ').replaceAll("\\s+", " ");
+		String ts = toTimestamp(value, label, key);
+		if (ts == null || s.contains(" ")) {
+			return ts;
+		}
+		LocalDate d = LocalDate.parse(s, DateTimeFormatter.ofPattern("uuuu-M-d").withResolverStyle(ResolverStyle.STRICT));
+		return d.atTime(23, 59, 59).format(OUT_TS);
+	}
+
 	static String toTimestamp(String value, String label, String key) {
 		String s = value == null ? "" : value.strip();
 		if (s.isEmpty()) {
