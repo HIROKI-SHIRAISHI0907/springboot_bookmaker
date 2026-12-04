@@ -211,6 +211,32 @@ public class FinGettingStat implements FinGettingEntityIF {
 				}
 
 				/*
+				 * 2026-12-05 追加: スコアが空の終了済の行（以前スコアを読めなかったもの）の扱い。
+				 *   - 今回の行もスコアが空で、スコアが空の終了済が既にある → 取り直しても変わらないのでスキップ
+				 *   - 今回の行にスコアがある → スコアが空の終了済の行を消してから入れる（同じトランザクション）
+				 */
+				if (BookMakersCommonConst.FIN.equals(ent.getTimes())) {
+					boolean hasScore = isNumber(ent.getHomeScore()) && isNumber(ent.getAwayScore());
+					if (!hasScore && bookDataRepository.findNoScoreFinCountForMatch(ent) > 0) {
+						manageLoggerComponent.debugInfoLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME, null,
+								"スコアが空の終了済が既にあり、今回もスコアが空のためスキップします。"
+										+ " home=" + ent.getHomeTeamName() + ", away=" + ent.getAwayTeamName()
+										+ ", matchId=" + ent.getMatchId() + ", filePath=" + filePath);
+						directDeletePath.add(filePath);
+						continue;
+					}
+					if (hasScore) {
+						int removed = bookDataRepository.deleteNoScoreFinForMatch(ent);
+						if (removed > 0) {
+							manageLoggerComponent.debugInfoLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME, null,
+									"スコアが空の終了済の行を消して入れ直します。件数=" + removed
+											+ " home=" + ent.getHomeTeamName() + ", away=" + ent.getAwayTeamName()
+											+ ", matchId=" + ent.getMatchId() + ", score=" + ent.getHomeScore() + "-" + ent.getAwayScore());
+						}
+					}
+				}
+
+				/*
 				 * DB登録対象となったCSVを保持する。
 				 */
 				insertPath.add(filePath);
@@ -533,5 +559,10 @@ public class FinGettingStat implements FinGettingEntityIF {
 
 			return newMap;
 		}
+	}
+
+	/** 数字だけか（スコアの判定。2026-12-05 追加） */
+	private static boolean isNumber(String s) {
+		return s != null && s.trim().matches("[0-9]+");
 	}
 }

@@ -756,12 +756,15 @@ public interface BookDataRepository {
 	 * <ul>
 	 *   <li>match_id があれば同じ match_id の行だけを数える。</li>
 	 *   <li>match_id が無ければ同じカード（NFKC）で record_time が記録時刻の前後 1 日以内の行を数える。</li>
+	 *   <li>2026-12-05 変更: スコア（ホーム・アウェーとも数字）が入っている終了済の行だけを数える。
+	 *       スコアが空の終了済の行（Flashscore の画面が変わってスコアを読めなかった時期のもの）があっても、取り直せるようにする。</li>
 	 * </ul>
 	 */
 	@Select("""
 			SELECT COUNT(*)
 			FROM static_data
 			WHERE times = #{times}
+			  AND BTRIM(home_score) ~ '^[0-9]+$' AND BTRIM(away_score) ~ '^[0-9]+$'
 			  AND data_category IS NOT NULL
 			  AND (
 			        (NULLIF(BTRIM(#{matchId,jdbcType=VARCHAR}), '') IS NOT NULL
@@ -773,6 +776,45 @@ public interface BookDataRepository {
 			  )
 			""")
 	int findFinCountForMatch(DataEntity entity);
+
+	/**
+	 * 同じ試合の、スコアが空の終了済の件数（2026-12-05 追加。条件は {@link #findFinCountForMatch} と同じ）
+	 */
+	@Select("""
+			SELECT COUNT(*)
+			FROM static_data
+			WHERE times = #{times}
+			  AND NOT (COALESCE(BTRIM(home_score), '') ~ '^[0-9]+$' AND COALESCE(BTRIM(away_score), '') ~ '^[0-9]+$')
+			  AND data_category IS NOT NULL
+			  AND (
+			        (NULLIF(BTRIM(#{matchId,jdbcType=VARCHAR}), '') IS NOT NULL
+			         AND match_id = #{matchId,jdbcType=VARCHAR})
+			     OR (NULLIF(BTRIM(#{matchId,jdbcType=VARCHAR}), '') IS NULL
+			         AND normalize(home_team_name, NFKC) = normalize(#{homeTeamName}, NFKC)
+			         AND normalize(away_team_name, NFKC) = normalize(#{awayTeamName}, NFKC)
+			         AND record_time BETWEEN COALESCE(CAST(NULLIF(BTRIM(#{recordTime,jdbcType=VARCHAR}), '') AS timestamp), CAST(now() AT TIME ZONE 'Asia/Tokyo' AS timestamp)) - INTERVAL '1 day' AND COALESCE(CAST(NULLIF(BTRIM(#{recordTime,jdbcType=VARCHAR}), '') AS timestamp), CAST(now() AT TIME ZONE 'Asia/Tokyo' AS timestamp)) + INTERVAL '1 day')
+			  )
+			""")
+	int findNoScoreFinCountForMatch(DataEntity entity);
+
+	/**
+	 * 同じ試合の、スコアが空の終了済の行を消す（スコアの入った終了済を取り直して入れる直前に呼ぶ。2026-12-05 追加）
+	 */
+	@Delete("""
+			DELETE FROM static_data
+			WHERE times = #{times}
+			  AND NOT (COALESCE(BTRIM(home_score), '') ~ '^[0-9]+$' AND COALESCE(BTRIM(away_score), '') ~ '^[0-9]+$')
+			  AND data_category IS NOT NULL
+			  AND (
+			        (NULLIF(BTRIM(#{matchId,jdbcType=VARCHAR}), '') IS NOT NULL
+			         AND match_id = #{matchId,jdbcType=VARCHAR})
+			     OR (NULLIF(BTRIM(#{matchId,jdbcType=VARCHAR}), '') IS NULL
+			         AND normalize(home_team_name, NFKC) = normalize(#{homeTeamName}, NFKC)
+			         AND normalize(away_team_name, NFKC) = normalize(#{awayTeamName}, NFKC)
+			         AND record_time BETWEEN COALESCE(CAST(NULLIF(BTRIM(#{recordTime,jdbcType=VARCHAR}), '') AS timestamp), CAST(now() AT TIME ZONE 'Asia/Tokyo' AS timestamp)) - INTERVAL '1 day' AND COALESCE(CAST(NULLIF(BTRIM(#{recordTime,jdbcType=VARCHAR}), '') AS timestamp), CAST(now() AT TIME ZONE 'Asia/Tokyo' AS timestamp)) + INTERVAL '1 day')
+			  )
+			""")
+	int deleteNoScoreFinForMatch(DataEntity entity);
 
 	/**
 	 * チームの「国: リーグ」を static_data から求める。
