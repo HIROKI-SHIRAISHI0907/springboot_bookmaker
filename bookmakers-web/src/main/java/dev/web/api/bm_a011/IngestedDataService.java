@@ -225,6 +225,10 @@ public class IngestedDataService {
 			if (isOutOfSeason(row, t, req.getCountry(), seasons)) {
 				continue;
 			}
+			// 2026-12-04: プレーオフなどラウンドの無い大会の段階（「国: リーグ - 昇格プレーオフ - 決勝」）は対象外なので出さない
+			if (isStageOnly(row)) {
+				continue;
+			}
 			merged.add(row);
 		}
 
@@ -491,6 +495,24 @@ public class IngestedDataService {
 			}
 		}
 		return found;
+	}
+
+	/**
+	 * プレーオフなど、ラウンドの無い段階の試合か（2026-12-04 追加）。
+	 * カテゴリのリーグの後ろに「 - 」があって「ラウンド」が無いもの（例: 「ブラジル: セリエ B - 昇格プレーオフ - 決勝」）。
+	 * 「国: リーグ」だけ（ラウンドがまだ付いていない）は直す対象なので出す。
+	 */
+	static boolean isStageOnly(IngestedRowDTO row) {
+		String category = row.getData() != null && trimToNull(row.getData().getDataCategory()) != null
+				? row.getData().getDataCategory()
+				: (row.getFuture() != null ? row.getFuture().getGameTeamCategory() : null);
+		category = trimToNull(category);
+		if (category == null) {
+			return false;
+		}
+		int colon = category.indexOf(':');
+		String rest = colon >= 0 ? category.substring(colon + 1) : category;
+		return rest.contains(" - ") && !rest.contains("ラウンド");
 	}
 
 	private static Instant parseFutureInstantOrNull(IngestedRowDTO row) {
