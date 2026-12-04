@@ -21,6 +21,8 @@ import dev.web.repository.bm.UpcomingBadgeRepository.MatchRow;
 import dev.web.repository.bm.UpcomingBadgeRepository.Metric;
 import dev.web.repository.bm.UpcomingBadgeRepository.MetricRow;
 import dev.web.repository.bm.UpcomingDetailRepository;
+import dev.web.repository.master.UpcomingBadgeMasterRepository;
+import dev.web.repository.master.UpcomingBadgeMasterRepository.ZoneRow;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -45,6 +47,13 @@ import lombok.RequiredArgsConstructor;
  * <h2>リーグ順位</h2>
  * 同じシーズン・リーグで {@value #RANK_MIN_MATCHES} 試合以上あるチームが {@value #RANK_MIN_TEAMS} チーム以上のときだけ。
  * 1 位（または最少・ワースト）のときに出す。同じ値のチームがあれば「タイ」。
+ *
+ * <h2>順位の圏（2026-12-04 追加）</h2>
+ * 管理画面「順位の圏の設定」（league_zone_master）があるリーグだけ。前節の時点の順位で
+ * 優勝圏（1 部）・自動昇格圏・昇格プレーオフ圏・降格プレーオフ圏・降格圏と、圏のすぐ外（あと 1 つ・残留争い）を出す。
+ *
+ * <h2>この試合（2026-12-04 追加）</h2>
+ * ダービーマッチ（管理画面「ダービーの設定」）・首位攻防・上位対決・昇格争い / 残留争いの直接対決・今季の対戦（前回の結果）。
  * @author shiraishitoshio
  */
 @Service
@@ -98,6 +107,8 @@ public class UpcomingBadgeService {
 	private final UpcomingBadgeRepository repository;
 
 	private final UpcomingDetailRepository detailRepository;
+
+	private final UpcomingBadgeMasterRepository masterRepository;
 
 	/** リーグ順位のアイコンの定義 */
 	private enum Rank {
@@ -162,8 +173,10 @@ public class UpcomingBadgeService {
 
 		// 前節の時点の順位（チーム → {順位, 節}）。teamBadges で入れる（2026-11-28 追加）
 		Map<String, int[]> lastRank = new LinkedHashMap<>();
-		res.setHomeBadges(teamBadges(country, league, season, home, "H", round, res.getNotes(), lastRank));
-		res.setAwayBadges(teamBadges(country, league, season, away, "A", round, res.getNotes(), lastRank));
+		// チームの試合（今季の対戦で使う。2026-12-04 追加）
+		Map<String, List<MatchRow>> matches = new LinkedHashMap<>();
+		res.setHomeBadges(teamBadges(country, league, season, home, "H", round, res.getNotes(), lastRank, matches));
+		res.setAwayBadges(teamBadges(country, league, season, away, "A", round, res.getNotes(), lastRank, matches));
 
 		// リーグ順位（数値はリーグ全体で 1 回だけ引く）
 		Map<Metric, List<MetricRow>> cache = new LinkedHashMap<>();
@@ -171,6 +184,15 @@ public class UpcomingBadgeService {
 		int teamCount = cache.computeIfAbsent(Metric.GOALS_FOR, m -> repository.findMetric(m, country, league, season)).size();
 		addTablePosition(res.getHomeBadges(), lastRank.get(norm(home)), teamCount);
 		addTablePosition(res.getAwayBadges(), lastRank.get(norm(away)), teamCount);
+
+		// 順位の圏・この試合（2026-12-04 追加）
+		ZoneRow zone = masterRepository.findZone(country, league);
+		int zoneTeams = zone != null && zone.getTeamCount() > 0 ? zone.getTeamCount() : teamCount;
+		int[] hr = lastRank.get(norm(home));
+		int[] ar = lastRank.get(norm(away));
+		String hz = addZone(res.getHomeBadges(), zone, hr, zoneTeams);
+		String az = addZone(res.getAwayBadges(), zone, ar, zoneTeams);
+		matchBadges(res, country, home, away, hr, ar, hz, az, zone, matches.get(norm(home)), round);
 		for (Rank r : Rank.values()) {
 			List<MetricRow> rows = cache.computeIfAbsent(r.metric, m -> repository.findMetric(m, country, league, season));
 			addRank(res.getHomeBadges(), r, rows, home);
@@ -198,12 +220,143 @@ public class UpcomingBadgeService {
 	}
 
 	// =========================================================
+	// 順位の圏・この試合（2026-12-04 追加）
+	// =========================================================
+	/** 圏の種類（matchBadges で使う） */
+	private static final String Z_TOP = "TOP";
+	private static final String Z_TOP_PO = "TOP_PO";
+	private static final String Z_TOP_NEAR = "TOP_NEAR";
+	private static final String Z_BOTTOM = "BOTTOM";
+	private static final String Z_BOTTOM_PO = "BOTTOM_PO";
+	private static final String Z_BOTTOM_NEAR = "BOTTOM_NEAR";
+
+	/**
+	 * 前節の時点の順位から、圏のアイコンを出す。
+	 * @return 入っている圏（{@link #Z_TOP} など。どこでもなければ null）
+	 */
+	private String addZone(List<TeamBadgeDTO> out, ZoneRow z, int[] rankRound, int teams) {
+		if (z == null || rankRound == null || teams <= 0) {
+			return null;
+		}
+		int rank = rankRound[0];
+		if (rank > teams) {
+			return null;
+		}
+		boolean first = z.getLeagueLevel() != null && z.getLeagueLevel() == 1;
+		boolean unknownLevel = z.getLeagueLevel() == null;
+		int top = z.getTop();
+		int topPo = z.getTopPo();
+		int bottom = z.getBottom();
+		int bottomPo = z.getBottomPo();
+		String when = "第" + rankRound[1] + "節の時点で" + rank + "位（" + teams + "チーム中）";
+		String topName = first ? "優勝圏" : unknownLevel ? "優勝・昇格圏" : "自動昇格圏";
+		String poName = first ? "上位プレーオフ圏" : "昇格プレーオフ圏";
+
+		if (top > 0 && rank <= top) {
+			// 1 部で優勝圏が 1 チームだけのときは「首位」と同じなので出さない
+			if (!(first && top == 1)) {
+				add(out, "ZONE_TOP", topName + "（" + top + "位以内）", GOOD, "順位", when);
+			}
+			return Z_TOP;
+		}
+		if (topPo > 0 && rank > top && rank <= top + topPo) {
+			add(out, "ZONE_TOP_PO", poName + "（" + (top + 1) + "〜" + (top + topPo) + "位）", GOOD, "順位", when);
+			return Z_TOP_PO;
+		}
+		if (bottom > 0 && rank > teams - bottom) {
+			add(out, "ZONE_BOTTOM", "降格圏（" + (teams - bottom + 1) + "位以下）", BAD, "順位", when);
+			return Z_BOTTOM;
+		}
+		if (bottomPo > 0 && rank > teams - bottom - bottomPo && rank <= teams - bottom) {
+			add(out, "ZONE_BOTTOM_PO", "降格プレーオフ圏（" + (teams - bottom - bottomPo + 1) + "〜" + (teams - bottom) + "位）",
+					BAD, "順位", when);
+			return Z_BOTTOM_PO;
+		}
+		// 圏のすぐ外（1 つ上・下）
+		int topEdge = top + topPo;
+		if (topEdge > 0 && rank == topEdge + 1) {
+			String target = topPo > 0 ? poName : topName;
+			add(out, "ZONE_TOP_NEAR", target + "まであと1つ", INFO, "順位", when + "・" + target + "は" + topEdge + "位まで");
+			return Z_TOP_NEAR;
+		}
+		int bottomEdge = bottom + bottomPo;
+		if (bottomEdge > 0 && rank == teams - bottomEdge) {
+			String target = bottom > 0 && bottomPo == 0 ? "降格圏" : "降格プレーオフ圏";
+			add(out, "ZONE_BOTTOM_NEAR", "残留争い（" + target + "の1つ上）", BAD, "順位", when + "・" + target + "は"
+					+ (teams - bottomEdge + 1) + "位から");
+			return Z_BOTTOM_NEAR;
+		}
+		return null;
+	}
+
+	/** この試合のアイコン */
+	private void matchBadges(UpcomingBadgeResponse res, String country, String home, String away, int[] hr, int[] ar,
+			String hz, String az, ZoneRow zone, List<MatchRow> homeMatches, Integer round) {
+		List<TeamBadgeDTO> out = res.getMatchBadges();
+		// ダービー
+		String derby = masterRepository.findDerbyName(country, home, away);
+		if (derby != null) {
+			add(out, "DERBY", derby.isEmpty() ? "ダービーマッチ" : derby, INFO, "この試合",
+					derby.isEmpty() ? "ダービーマッチ（同じ地域などのライバル同士）" : "ダービーマッチ: " + derby);
+		}
+		// 順位どうし（前節の時点の順位が両チームとも分かるときだけ）
+		if (hr != null && ar != null) {
+			int h = hr[0];
+			int a = ar[0];
+			String when = "第" + Math.min(hr[1], ar[1]) + "節の時点で " + home + " " + h + "位・" + away + " " + a + "位";
+			boolean bothUpper = isUpper(hz) && isUpper(az);
+			boolean bothLower = isLower(hz) && isLower(az);
+			if (Math.min(h, a) == 1 && Math.max(h, a) == 2) {
+				add(out, "TOP_CLASH", "首位攻防", INFO, "この試合", when);
+			} else if (bothUpper) {
+				boolean first = zone != null && zone.getLeagueLevel() != null && zone.getLeagueLevel() == 1;
+				add(out, "PROMOTION_CLASH", first ? "上位争いの直接対決" : "昇格争いの直接対決", INFO, "この試合", when);
+			} else if (h <= TABLE_EDGE && a <= TABLE_EDGE) {
+				add(out, "UPPER_CLASH", "上位対決", INFO, "この試合", when);
+			}
+			if (bothLower) {
+				add(out, "RELEGATION_CLASH", "残留争いの直接対決", INFO, "この試合", when);
+			}
+		}
+		// 今季の対戦（予定の試合より前のラウンド。ホームチームから見た結果）
+		if (homeMatches != null) {
+			List<MatchRow> h2h = homeMatches.stream()
+					.filter(m -> norm(m.getOpponent()).equals(norm(away)) && (round == null || m.getRoundNo() < round))
+					.collect(Collectors.toList());
+			if (!h2h.isEmpty()) {
+				MatchRow last = h2h.get(h2h.size() - 1);
+				String where = "H".equals(last.getHa()) ? home + "のホーム" : away + "のホーム";
+				String score = home + " " + last.getGoalsFor() + "-" + last.getGoalsAgainst() + " " + away;
+				String winner = "W".equals(last.getResult()) ? home : "L".equals(last.getResult()) ? away : null;
+				String label = "今季" + (h2h.size() + 1) + "度目の対戦";
+				add(out, "SEASON_H2H", label, INFO, "この試合", "前回 第" + last.getRoundNo() + "節（" + where + "） " + score
+						+ (winner == null ? "（引き分け）" : "（" + winner + "の勝ち）"));
+				if (winner != null) {
+					String loser = winner.equals(home) ? away : home;
+					List<TeamBadgeDTO> loserBadges = winner.equals(home) ? res.getAwayBadges() : res.getHomeBadges();
+					add(loserBadges, "REVENGE", "リベンジマッチ", INFO, "今季", "今季の前回対戦（第" + last.getRoundNo() + "節）で"
+							+ loser + "が敗戦 " + score);
+				}
+			}
+		}
+	}
+
+	private static boolean isUpper(String z) {
+		return Z_TOP.equals(z) || Z_TOP_PO.equals(z) || Z_TOP_NEAR.equals(z);
+	}
+
+	private static boolean isLower(String z) {
+		return Z_BOTTOM.equals(z) || Z_BOTTOM_PO.equals(z) || Z_BOTTOM_NEAR.equals(z);
+	}
+
+	// =========================================================
 	// チームの試合から（流れ・前節・今季）
 	// =========================================================
 	private List<TeamBadgeDTO> teamBadges(String country, String league, String season, String team, String venue,
-			Integer round, List<String> notes, Map<String, int[]> lastRank) {
+			Integer round, List<String> notes, Map<String, int[]> lastRank, Map<String, List<MatchRow>> matches) {
 		List<TeamBadgeDTO> out = new ArrayList<>();
 		List<MatchRow> all = repository.findMatches(country, league, season, team);
+		matches.put(norm(team), all);
 		Map<Integer, MatchRow> byRound = new LinkedHashMap<>();
 		for (MatchRow r : all) {
 			byRound.put(r.getRoundNo(), r); // 同じラウンドが 2 つあれば後（新しい試合日時）

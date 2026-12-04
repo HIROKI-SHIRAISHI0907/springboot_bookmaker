@@ -27,6 +27,9 @@ public class UpcomingBadgeResponse {
 
 	private List<TeamBadgeDTO> awayBadges = new ArrayList<>();
 
+	/** この試合のアイコン（ダービーマッチ・首位攻防・今季の対戦 など。2026-12-04 追加） */
+	private List<TeamBadgeDTO> matchBadges = new ArrayList<>();
+
 	/** 表示しなかった理由など（例: 前節が未反映のため連続記録を出していません） */
 	private List<String> notes = new ArrayList<>();
 }
