@@ -55,6 +55,10 @@ public class FutureDBService {
 	@Autowired
 	private SeasonRangeChecker seasonRangeChecker;
 
+	/** リーグ名の別名をそろえる（2026-12-04 追加。例: 「セリエ A ベターノ」→「セリエ A」） */
+	@Autowired
+	private dev.batch.service.LeagueNameAliasResolver leagueNameAliasResolver;
+
 	/** ログ管理クラス */
 	@Autowired
 	private ManageLoggerComponent manageLoggerComponent;
@@ -94,6 +98,8 @@ public class FutureDBService {
 		int outOfSeason = 0;
 
 		for (FutureEntity entity : chkEntities) {
+			// 2026-12-04: リーグ名の別名をそろえてから判定・登録する
+			entity.setGameTeamCategory(this.leagueNameAliasResolver.apply(entity.getGameTeamCategory()));
 			String mid = extractMid(entity.getGameLink());
 
 			if (mid != null && !mid.isBlank()) {

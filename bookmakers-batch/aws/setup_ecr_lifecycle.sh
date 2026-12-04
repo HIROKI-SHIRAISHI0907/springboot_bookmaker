@@ -22,7 +22,7 @@ aws_() { aws --region "${REGION}" "$@"; }
 
 POLICY="$(cat <<JSON
 {"rules":[
- {"rulePriority":1,"description":"untagged 1 day","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":1},"action":{"type":"expire"}},
+ {"rulePriority":1,"description":"untagged 14 days","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":14},"action":{"type":"expire"}},
  {"rulePriority":2,"description":"keep last ${KEEP}","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":${KEEP}},"action":{"type":"expire"}}
 ]}
 JSON

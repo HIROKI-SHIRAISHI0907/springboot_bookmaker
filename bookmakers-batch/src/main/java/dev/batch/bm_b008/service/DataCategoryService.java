@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import dev.batch.b008repository.bm.OriginBookDataRepository;
 import dev.batch.b008repository.master.CountryLeagueMasterRepository;
 import dev.batch.b008repository.master.OriginFutureMasterRepository;
+import dev.batch.service.LeagueNameAliasResolver;
 import dev.common.entity.CountryLeagueMasterEntity;
 
 /**
@@ -69,6 +70,10 @@ public class DataCategoryService {
 	@Autowired
 	private OriginFutureMasterRepository futureMasterRepository;
 
+	/** 2026-12-04: リーグ名の別名（例: 「セリエ A ベターノ」→「セリエ A」）をそろえる */
+	@Autowired
+	private LeagueNameAliasResolver leagueNameAliasResolver;
+
 	/**
 	 * 互換用（記録時刻なし＝現在時刻を基準に「同じ試合」を探す）。
 	 * 新しいコードは {@link #create(String, String, String, String, String)} を使うこと。
@@ -96,9 +101,12 @@ public class DataCategoryService {
 					+ "], away=[" + away + "]");
 		}
 
-		// 1) 同じ試合の static_data に完成したカテゴリがあればそれを使う
+		// 2026-12-04: CSV のカテゴリのリーグ名を、いま使っている名前にそろえる
+		dataCategory = leagueNameAliasResolver.apply(dataCategory);
+
+		// 1) 同じ試合の static_data に完成したカテゴリがあればそれを使う（古いリーグ名ならそろえる）
 		List<DataCategoryDTO> existDto = bookDataRepository.findDataCategoryForMatch(home, away, matchId, baseTime);
-		String complete = searchCompleteDataCategoryChk(existDto);
+		String complete = leagueNameAliasResolver.apply(searchCompleteDataCategoryChk(existDto));
 		if (complete != null) {
 			update(home, away, matchId, baseTime, complete);
 			return complete;
@@ -108,7 +116,7 @@ public class DataCategoryService {
 		String futureCategory = findFutureCategory(home, away, matchId, baseTime);
 
 		// 3) 国・リーグ
-		String base = resolveBase(home, away, dataCategory, futureCategory, baseTime);
+		String base = leagueNameAliasResolver.apply(resolveBase(home, away, dataCategory, futureCategory, baseTime));
 		if (base == null) {
 			// 国・リーグが分からない。仮の値を返すが、他の行・future_master は書き換えない
 			return PLACEHOLDER;
@@ -147,7 +155,8 @@ public class DataCategoryService {
 		if (isBlank(c) || PLACEHOLDER_PATTERN.matcher(c).find()) {
 			return null;
 		}
-		return c.trim();
+		// 2026-12-04: 古いリーグ名ならそろえる
+		return leagueNameAliasResolver.apply(c.trim());
 	}
 
 	/**
