@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import dev.web.config.EcsNetworkPropertiesConfig;
 import dev.web.config.EcsScrapePropertiesConfig;
+import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.services.ecs.EcsClient;
 import software.amazon.awssdk.services.ecs.model.AssignPublicIp;
 import software.amazon.awssdk.services.ecs.model.AwsVpcConfiguration;
@@ -33,6 +34,7 @@ import software.amazon.awssdk.services.ecs.model.TaskOverride;
  *
  * @author shiraishitoshio
  */
+@Slf4j
 @Service
 public class EcsScrapeTaskRunner {
 
@@ -40,16 +42,20 @@ public class EcsScrapeTaskRunner {
     private final EcsScrapePropertiesConfig props;
     private final EcsNetworkPropertiesConfig net;
     private final EcsScrapeTaskProgressWebService progressService;
+    /** B002（選手データ）のチーム一覧の書き出し（2026-12-05 追加） */
+    private final TeamMasterExporter teamMasterExporter;
 
     public EcsScrapeTaskRunner(
             EcsClient ecs,
             EcsScrapePropertiesConfig props,
             EcsNetworkPropertiesConfig net,
-            EcsScrapeTaskProgressWebService progressService) {
+            EcsScrapeTaskProgressWebService progressService,
+            TeamMasterExporter teamMasterExporter) {
         this.ecs = ecs;
         this.props = props;
         this.net = net;
         this.progressService = progressService;
+        this.teamMasterExporter = teamMasterExporter;
     }
 
     /**
@@ -96,6 +102,16 @@ public class EcsScrapeTaskRunner {
                             "Already RUNNING task exists for " + batchCode);
 
                     throw new IllegalStateException("Already RUNNING task exists for " + batchCode);
+                }
+            }
+
+            // B002（選手データ）: 起動の直前にチームマスタからチーム一覧を書き出す（2026-12-05 追加）。
+            //   失敗しても起動は止めない（スクレイパーは前回の一覧、無ければ teamData_*.csv を読む）
+            if ("B002".equals(batchCode)) {
+                try {
+                    teamMasterExporter.export();
+                } catch (Exception ex) {
+                    log.warn("[EcsScrapeTaskRunner] B002 のチーム一覧を書き出せませんでした（前回の一覧で動かします） e={}", ex.toString());
                 }
             }
 
