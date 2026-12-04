@@ -22,6 +22,8 @@ import org.springframework.stereotype.Service;
 import dev.web.api.cupFatigue.bm_w007.CupFatigueResponse;
 import dev.web.api.cupFatigue.bm_w007.CupFatigueService;
 import dev.web.api.headToHead.headToHeadDTO.HeadToHeadMatchDTO;
+import dev.web.api.upcomingDetail.preMatch.PreMatchLineupResponse;
+import dev.web.api.upcomingDetail.preMatch.PreMatchLineupService;
 import dev.web.api.upcomingDetail.upcomingDetailDTO.TeamBadgeDTO;
 import dev.web.repository.bm.HeadToHeadRepository;
 import dev.web.repository.bm.StaticOverviewSource;
@@ -76,6 +78,10 @@ import lombok.extern.slf4j.Slf4j;
  * <h2>日程（2026-12-04 追加）</h2>
  * 試合の開始日時（at）が分かるときだけ。直前のリーグ戦・大会の試合（直近の大会出場と同じデータ）から
  * 過密日程（中 X 日）・カップ戦直後。
+ *
+ * <h2>メンバー（2026-12-04 追加）</h2>
+ * 試合直前のラインアップ（{@link PreMatchLineupService}。キックオフの 20 分前に取得）があるときだけ。
+ * 怪我人続出・主力欠場・出場停止選手あり・エース復帰・新監督初陣・監督交代。
  * @author shiraishitoshio
  */
 @Slf4j
@@ -203,6 +209,8 @@ public class UpcomingBadgeService {
 
 	private final CupFatigueService cupFatigueService;
 
+	private final PreMatchLineupService preMatchLineupService;
+
 	/** リーグ順位のアイコンの定義 */
 	private enum Rank {
 		POSSESSION_TOP(Metric.POSSESSION, true, "ボール保持率リーグ1位", GOOD, "%"),
@@ -310,6 +318,7 @@ public class UpcomingBadgeService {
 		matchBadges(res, country, home, away, hr, ar, hz, az, zone, matches.get(norm(home)), round, tbl, zoneTeams);
 		headToHead(res, home, away, matches, round);
 		schedule(res, country, league, home, away, at, matches);
+		members(res, country, league, home, away, at);
 
 		for (Rank r : Rank.values()) {
 			List<MetricRow> rows = cache.computeIfAbsent(r.metric, m -> repository.findMetric(m, country, league, season));
@@ -734,6 +743,22 @@ public class UpcomingBadgeService {
 			n++;
 		}
 		return n;
+	}
+
+	// =========================================================
+	// メンバー（試合直前のラインアップ。2026-12-04 追加）
+	// =========================================================
+	private void members(UpcomingBadgeResponse res, String country, String league, String home, String away, String at) {
+		try {
+			PreMatchLineupResponse l = preMatchLineupService.get(country, league, home, away, at);
+			if (!l.isFound()) {
+				return;
+			}
+			res.getHomeBadges().addAll(l.getHome().getBadges());
+			res.getAwayBadges().addAll(l.getAway().getBadges());
+		} catch (Exception e) {
+			log.warn("[UpcomingBadge] 試合直前のラインアップを取れませんでした e={}", e.toString());
+		}
 	}
 
 	// =========================================================
