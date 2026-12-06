@@ -84,12 +84,27 @@ public final class DashboardSupport {
 		}
 	}
 
+	/** 末尾がオフセット（+09:00 / Z）の日時（小数秒あり可） */
+	private static final java.util.regex.Pattern OFFSET_TAIL = java.util.regex.Pattern.compile(
+			"^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?)\\s*([+-]\\d{2}:\\d{2}|Z)$");
+
 	/** data.record_time（"2026-10-07 21:34:05" など）を JST の日時に。読めなければ null */
 	public static LocalDateTime toLocalDateTime(String s) {
 		if (s == null || s.isBlank()) {
 			return null;
 		}
 		String t = s.trim().replace('T', ' ');
+		// 2026-12-06: オフセット付き（"2026-12-06 15:11:11+09:00"。DashboardMatchRepository の record_time）も読む。
+		// 以前は読めずに null になり、ライブの「4 時間以内」「止まっている」の判定が効いていなかった
+		java.util.regex.Matcher om = OFFSET_TAIL.matcher(t);
+		if (om.matches()) {
+			try {
+				String iso = om.group(1).replace(' ', 'T') + ("Z".equals(om.group(2)) ? "Z" : om.group(2));
+				return java.time.OffsetDateTime.parse(iso).atZoneSameInstant(JST).toLocalDateTime();
+			} catch (DateTimeParseException e) {
+				return null;
+			}
+		}
 		int dot = t.indexOf('.');
 		if (dot > 0) {
 			t = t.substring(0, dot);
