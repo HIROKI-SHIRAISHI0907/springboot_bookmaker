@@ -67,13 +67,20 @@ public class PreMatchLineupService {
 	private final PreMatchLineupStore store;
 
 	public PreMatchLineupResponse get(String country, String league, String home, String away, String at) {
+		return get(country, league, home, away, at, null);
+	}
+
+	/**
+	 * @param midHint 試合ID が分かっていれば（試合中の画面など。2026-12-06 追加）。無ければ試合予定マスタから引く
+	 */
+	public PreMatchLineupResponse get(String country, String league, String home, String away, String at, String midHint) {
 		PreMatchLineupResponse res = new PreMatchLineupResponse();
 		res.getHome().setTeam(home);
 		res.getAway().setTeam(away);
 		if (blank(home) || blank(away)) {
 			return res;
 		}
-		String mid = masterRepository.findMid(country, home, away, at);
+		String mid = !blank(midHint) ? midHint.trim() : masterRepository.findMid(country, home, away, at);
 		res.setMid(mid);
 		JsonNode j = store.read(mid);
 		if (j == null) {

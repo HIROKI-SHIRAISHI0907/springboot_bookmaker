@@ -35,6 +35,9 @@ import java.time.format.DateTimeParseException;
  *       <li>リアルタイム: 開始から2時間10分以内=「ライブ」、超えたら「終了済」（強制）。
  *           ただし 2時間10分以内でも、データがあり最後の記録から30分以上来ていなければ「中断の可能性」（2026-11-21）。
  *           2時間10分を超えても、最後の記録から40分以内にデータが来ていれば（中断からの再開など）開始から6時間までは「ライブ」（2026-11-21）</li>
+ *       <li>2026-12-06 追加: 開始時刻を過ぎてもデータが 1 件も無ければ、開始から10分までは「開始前」、過ぎたら「延期」、
+ *           開始から2時間10分を超えたら「終了済」
+ *           （雨天で開始が遅れた試合が「ライブ」になっていた）。データが取れ始めたら上の通常の判定に戻る</li>
  *     </ul></li>
  * </ol>
  * <p>
@@ -86,6 +89,9 @@ public final class MatchStatusResolver {
 
 	/** 中断: 開始からこれを超えたら終了済 */
 	public static final Duration SUSPENDED_FINISH_AFTER = Duration.ofHours(4);
+
+	/** 開始時刻を過ぎてもデータが 1 件も無いとき、「延期」にするまで待つ時間（スクレイパーが最初の行を取るまでの猶予。2026-12-06 追加） */
+	public static final Duration NO_DATA_GRACE = Duration.ofMinutes(10);
 
 	private static final DateTimeFormatter LOCAL_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -174,7 +180,25 @@ public final class MatchStatusResolver {
 			return new Result(new Status(SUSPENDED, "試合が中断"), new Status(SUSPENDED, "試合が中断"));
 		}
 
-		// 5) 通常（開始後の遅延情報は表示しない）
+		// 5) 開始時刻を過ぎたのにデータが 1 件も無い（2026-12-06 追加）
+		//    以前は時刻だけで「ライブ」にしていたため、雨天で開始が遅れた試合（カマタマーレ讃岐 vs 福島ユナイテッドFC）も
+		//    「ライブ」になっていた。開始から NO_DATA_GRACE（10 分）までは「開始前」、それを過ぎたら「延期」にする。
+		//    データが取れ始めたら通常の判定（ライブ）に戻る
+		if (!hasData) {
+			if (start != null && !now.isAfter(start.plus(NO_DATA_GRACE))) {
+				return new Result(new Status(SYS_NO_DATA, "開始時刻を過ぎたが、まだデータが来ていない"),
+						new Status(RT_BEFORE, "開始時刻を過ぎたが、まだデータが来ていない（" + NO_DATA_GRACE.toMinutes() + "分までは待つ）"));
+			}
+			if (start != null && now.isAfter(start.plus(LIVE_UNTIL))) {
+				// 開始から 2 時間 10 分を超えてもデータが無いままなら終了済（2026-12-06）
+				return new Result(new Status(SYS_NO_DATA, "開始済みだがデータ未取得"),
+						new Status(RT_FINISHED, "試合開始から2時間10分を超えたため（データは取れていない）"));
+			}
+			String reason = "開始時刻を過ぎてもデータが取れていない（雨天などで開始が遅れている・延期の可能性。データが取れ始めたらライブに戻る）";
+			return new Result(new Status(SYS_NO_DATA, "開始済みだがデータ未取得"), new Status(POSTPONED, reason));
+		}
+
+		// 6) 通常（開始後の遅延情報は表示しない）
 		Status system;
 		if (!hasData) {
 			system = new Status(SYS_NO_DATA, "開始済みだがデータ未取得");

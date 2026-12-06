@@ -22,7 +22,7 @@ import lombok.RequiredArgsConstructor;
  *       home・away が空、または同じチームのときは 400 { message }</li>
  *   <li>GET /v1/api/upcoming-detail/badges?country=&amp;league=&amp;home=&amp;away=&amp;round=ラウンド N&amp;at=開始日時（任意。日程のアイコン用）
  *       チームのアイコン（連勝中・前節ホーム初勝利・ボール保持率リーグ1位 など。2026-11-27 追加）</li>
- *   <li>GET /v1/api/upcoming-detail/lineup?country=&amp;league=&amp;home=&amp;away=&amp;at=開始日時
+ *   <li>GET /v1/api/upcoming-detail/lineup?country=&amp;league=&amp;home=&amp;away=&amp;at=開始日時&amp;mid=試合ID（任意。試合中の画面から）
  *       試合直前のスタメン・控え・欠場者（キックオフの 20 分前に取得。2026-12-04 追加）</li>
  * </ul>
  * @author shiraishitoshio
@@ -79,10 +79,11 @@ public class UpcomingDetailController {
 			@RequestParam(name = "league", required = false) String league,
 			@RequestParam(name = "home", required = false) String home,
 			@RequestParam(name = "away", required = false) String away,
-			@RequestParam(name = "at", required = false) String at) {
+			@RequestParam(name = "at", required = false) String at,
+			@RequestParam(name = "mid", required = false) String mid) {
 		if (leagueVisibility.isHidden(country, league)) {
 			return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "このリーグは現在表示していません"));
 		}
-		return ResponseEntity.ok(lineupService.get(country, league, home, away, at));
+		return ResponseEntity.ok(lineupService.get(country, league, home, away, at, mid));
 	}
 }
