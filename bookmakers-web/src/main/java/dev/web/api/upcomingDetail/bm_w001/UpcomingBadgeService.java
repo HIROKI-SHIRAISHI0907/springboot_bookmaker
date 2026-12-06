@@ -375,51 +375,67 @@ public class UpcomingBadgeService {
 		if (rank > teams) {
 			return null;
 		}
+		// 2026-12-06: 圏は順位の範囲（何位〜何位）。圏どうしは連続していなくてよい
 		boolean first = isFirstDivision(z);
 		boolean unknownLevel = z.getLeagueLevel() == null;
-		int top = z.getTop();
-		int topPo = z.getTopPo();
-		int bottom = z.getBottom();
-		int bottomPo = z.getBottomPo();
 		String when = "第" + rankRound[1] + "節の時点で" + rank + "位（" + teams + "チーム中）";
 		String topName = first ? "優勝圏" : unknownLevel ? "優勝・昇格圏" : "自動昇格圏";
 		String poName = first ? "上位プレーオフ圏" : "昇格プレーオフ圏";
 
-		if (top > 0 && rank <= top) {
-			// 1 部で優勝圏が 1 チームだけのときは「首位」と同じなので出さない
-			if (!(first && top == 1)) {
-				add(out, "ZONE_TOP", topName + "（" + top + "位以内）", GOOD, "順位", when);
+		if (z.inTop(rank)) {
+			// 1 部で優勝圏が 1 位だけのときは「首位」と同じなので出さない
+			if (!(first && z.getTopFrom() == 1 && z.getTopTo() == 1)) {
+				add(out, "ZONE_TOP", topName + "（" + rangeLabel(z.getTopFrom(), z.getTopTo(), teams) + "）", GOOD, "順位", when);
 			}
 			return Z_TOP;
 		}
-		if (topPo > 0 && rank > top && rank <= top + topPo) {
-			add(out, "ZONE_TOP_PO", poName + "（" + (top + 1) + "〜" + (top + topPo) + "位）", GOOD, "順位", when);
+		if (z.inTopPo(rank)) {
+			add(out, "ZONE_TOP_PO", poName + "（" + rangeLabel(z.getTopPoFrom(), z.getTopPoTo(), teams) + "）", GOOD, "順位", when);
 			return Z_TOP_PO;
 		}
-		if (bottom > 0 && rank > teams - bottom) {
-			add(out, "ZONE_BOTTOM", "降格圏（" + (teams - bottom + 1) + "位以下）", BAD, "順位", when);
+		if (z.inBottom(rank)) {
+			add(out, "ZONE_BOTTOM", "降格圏（" + rangeLabel(z.getBottomFrom(), z.getBottomTo(), teams) + "）", BAD, "順位", when);
 			return Z_BOTTOM;
 		}
-		if (bottomPo > 0 && rank > teams - bottom - bottomPo && rank <= teams - bottom) {
-			add(out, "ZONE_BOTTOM_PO", "降格プレーオフ圏（" + (teams - bottom - bottomPo + 1) + "〜" + (teams - bottom) + "位）",
+		if (z.inBottomPo(rank)) {
+			add(out, "ZONE_BOTTOM_PO", "降格プレーオフ圏（" + rangeLabel(z.getBottomPoFrom(), z.getBottomPoTo(), teams) + "）",
 					BAD, "順位", when);
 			return Z_BOTTOM_PO;
 		}
-		// 圏のすぐ外（1 つ上・下）
-		int topEdge = top + topPo;
-		if (topEdge > 0 && rank == topEdge + 1) {
-			String target = topPo > 0 ? poName : topName;
-			add(out, "ZONE_TOP_NEAR", target + "まであと1つ", INFO, "順位", when + "・" + target + "は" + topEdge + "位まで");
+		// 圏のすぐ外（1 つ上の順位が上位の圏・1 つ下の順位が下位の圏）
+		if (rank > 1 && (z.inTop(rank - 1) || z.inTopPo(rank - 1))) {
+			boolean po = z.inTopPo(rank - 1);
+			String target = po ? poName : topName;
+			String range = po ? rangeLabel(z.getTopPoFrom(), z.getTopPoTo(), teams) : rangeLabel(z.getTopFrom(), z.getTopTo(), teams);
+			add(out, "ZONE_TOP_NEAR", target + "まであと1つ", INFO, "順位", when + "・" + target + "は" + range);
 			return Z_TOP_NEAR;
 		}
-		int bottomEdge = bottom + bottomPo;
-		if (bottomEdge > 0 && rank == teams - bottomEdge) {
-			String target = bottom > 0 && bottomPo == 0 ? "降格圏" : "降格プレーオフ圏";
-			add(out, "ZONE_BOTTOM_NEAR", "残留争い（" + target + "の1つ上）", BAD, "順位", when + "・" + target + "は"
-					+ (teams - bottomEdge + 1) + "位から");
+		if (rank < teams && (z.inBottom(rank + 1) || z.inBottomPo(rank + 1))) {
+			boolean po = z.inBottomPo(rank + 1);
+			String target = po ? "降格プレーオフ圏" : "降格圏";
+			String range = po ? rangeLabel(z.getBottomPoFrom(), z.getBottomPoTo(), teams)
+					: rangeLabel(z.getBottomFrom(), z.getBottomTo(), teams);
+			add(out, "ZONE_BOTTOM_NEAR", "残留争い（" + target + "の1つ上）", BAD, "順位", when + "・" + target + "は" + range);
 			return Z_BOTTOM_NEAR;
 		}
 		return null;
+	}
+
+	/** 範囲の表示（1〜3 → "3位以内"、18〜20 で 20 チーム → "18位以下"、5〜5 → "5位"、それ以外 "3〜6位"） */
+	private static String rangeLabel(Integer from, Integer to, int teams) {
+		if (from == null || to == null) {
+			return "";
+		}
+		if (from.equals(to)) {
+			return from + "位";
+		}
+		if (from == 1) {
+			return to + "位以内";
+		}
+		if (to >= teams) {
+			return from + "位以下";
+		}
+		return from + "〜" + to + "位";
 	}
 
 	private static boolean isFirstDivision(ZoneRow z) {
@@ -476,7 +492,10 @@ public class UpcomingBadgeService {
 
 		// 優勝（1 部）・昇格（2 部以下で自動昇格の圏があるとき）
 		boolean first = isFirstDivision(zone);
-		int k = first ? 1 : zone != null && zone.getLeagueLevel() != null && zone.getTop() > 0 ? zone.getTop() : 0;
+		// 2026-12-06: 圏は順位の範囲。昇格の決定・目前は、昇格の圏が 1 位から始まるときだけ（1〜k 位）
+		int k = first ? 1
+				: zone != null && zone.getLeagueLevel() != null && zone.getTopFrom() != null && zone.getTopFrom() == 1
+						&& zone.getTopTo() != null ? zone.getTopTo() : 0;
 		if (k > 0) {
 			String name = first ? "優勝" : "昇格";
 			int canReach = countOthers(table, team, t -> t.getPoints() + 3 * remaining >= myPts);
@@ -497,7 +516,9 @@ public class UpcomingBadgeService {
 			}
 		}
 		// 降格（自動降格の圏があるとき）
-		int b = zone != null ? zone.getBottom() : 0;
+		// 2026-12-06: 降格の決定・残留確定は、降格の圏が最下位まで続くときだけ（下から b チーム）
+		int b = zone != null && zone.getBottomFrom() != null && zone.getBottomTo() != null && zone.getBottomTo() >= teams
+				? teams - zone.getBottomFrom() + 1 : 0;
 		if (b > 0 && teams > b) {
 			int surelyAbove = countOthers(table, team, t -> t.getPoints() > myMax);
 			int canReach = countOthers(table, team, t -> t.getPoints() + 3 * remaining >= myPts);

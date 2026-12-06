@@ -42,16 +42,18 @@ public class DerbyWebRepository {
 
 	/** 国のチーム（チームマスタの有効なチーム。名前の順） */
 	public List<String> findTeams(String country) {
-		String sql = "SELECT DISTINCT BTRIM(team) AS team FROM country_league_master"
-				+ " WHERE BTRIM(country) = :country AND del_flg = '0' AND NULLIF(BTRIM(team), '') IS NOT NULL"
-				+ " ORDER BY 1 COLLATE \"ja-x-icu\"";
+		// 2026-12-06 修正: 「ORDER BY 1 COLLATE ...」は列番号ではなく数字 1 に照合順序を付ける意味になり
+		// 「collations are not supported by type integer」で失敗していた（国・チームの一覧が空になっていた）
+		String sql = "SELECT team FROM (SELECT DISTINCT BTRIM(team) AS team FROM country_league_master"
+				+ " WHERE BTRIM(country) = :country AND del_flg = '0' AND NULLIF(BTRIM(team), '') IS NOT NULL) x"
+				+ " ORDER BY team COLLATE \"ja-x-icu\"";
 		return masterJdbcTemplate.queryForList(sql, new MapSqlParameterSource("country", country), String.class);
 	}
 
 	/** 国の一覧（チームマスタの有効なチームがある国） */
 	public List<String> findCountries() {
-		String sql = "SELECT DISTINCT BTRIM(country) AS country FROM country_league_master"
-				+ " WHERE del_flg = '0' AND NULLIF(BTRIM(country), '') IS NOT NULL ORDER BY 1 COLLATE \"ja-x-icu\"";
+		String sql = "SELECT country FROM (SELECT DISTINCT BTRIM(country) AS country FROM country_league_master"
+				+ " WHERE del_flg = '0' AND NULLIF(BTRIM(country), '') IS NOT NULL) x ORDER BY country COLLATE \"ja-x-icu\"";
 		return masterJdbcTemplate.queryForList(sql, new MapSqlParameterSource(), String.class);
 	}
 

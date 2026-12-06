@@ -19,17 +19,25 @@ public class LeagueZoneDTO {
 	/** 有効なチーム数 */
 	private int teamCount;
 
-	/** 上位 N チーム（1 部は優勝、2 部以下は自動昇格） */
-	private Integer topCount;
+	/*
+	 * 圏ごとの順位の範囲（何位〜何位。2026-12-06 変更: チーム数 → 範囲。設定が無い圏は null）。
+	 * 圏どうしは連続していなくてよい（どの圏にも入らない順位があってよい）。
+	 */
+	/** 優勝・昇格（1 部は優勝、2 部以下は自動昇格） */
+	private Integer topFrom;
+	private Integer topTo;
 
-	/** その下 N チーム（昇格プレーオフ） */
-	private Integer topPoCount;
+	/** 昇格プレーオフ */
+	private Integer topPoFrom;
+	private Integer topPoTo;
 
-	/** 降格圏の上 N チーム（降格プレーオフ・入れ替え戦） */
-	private Integer bottomPoCount;
+	/** 降格プレーオフ・入れ替え戦 */
+	private Integer bottomPoFrom;
+	private Integer bottomPoTo;
 
-	/** 下位 N チーム（自動降格） */
-	private Integer bottomCount;
+	/** 自動降格 */
+	private Integer bottomFrom;
+	private Integer bottomTo;
 
 	/** 日本時間 "yyyy-MM-dd HH:mm:ss" */
 	private String updateTime;

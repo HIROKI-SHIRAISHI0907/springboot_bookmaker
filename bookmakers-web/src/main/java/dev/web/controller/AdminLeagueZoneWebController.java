@@ -20,7 +20,7 @@ import lombok.RequiredArgsConstructor;
  * 順位の圏の設定（LeagueZonePage.tsx  /admin/league-zone。2026-12-04 追加）
  * <ul>
  *   <li>GET  /v1/api/admin/league-zone  シーズン情報の有効なリーグと、その圏の設定</li>
- *   <li>POST /v1/api/admin/league-zone  { items: [{ country, league, topCount, topPoCount, bottomPoCount, bottomCount }] }
+ *   <li>POST /v1/api/admin/league-zone  { items: [{ country, league, topFrom, topTo, topPoFrom, topPoTo, bottomPoFrom, bottomPoTo, bottomFrom, bottomTo }] }（2026-12-06: 順位の範囲）
  *       変更したリーグだけ。4 つとも空なら設定を消す。入力エラーは 400 { message }（1 件でもエラーなら何も保存しない）</li>
  * </ul>
  * @author shiraishitoshio

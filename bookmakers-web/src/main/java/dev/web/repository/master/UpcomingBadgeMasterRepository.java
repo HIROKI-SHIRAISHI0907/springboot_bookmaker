@@ -23,15 +23,40 @@ import lombok.extern.slf4j.Slf4j;
 @Repository
 public class UpcomingBadgeMasterRepository {
 
-	/** リーグの圏の設定（未設定の圏は 0） */
+	/** リーグの圏の設定（順位の範囲。未設定の圏は null。2026-12-06 変更: チーム数 → 範囲） */
 	@Data
 	public static class ZoneRow {
 		private Integer leagueLevel;
 		private int teamCount;
-		private int top;
-		private int topPo;
-		private int bottomPo;
-		private int bottom;
+		private Integer topFrom;
+		private Integer topTo;
+		private Integer topPoFrom;
+		private Integer topPoTo;
+		private Integer bottomPoFrom;
+		private Integer bottomPoTo;
+		private Integer bottomFrom;
+		private Integer bottomTo;
+
+		/** 範囲に入っているか（範囲が未設定なら false） */
+		public static boolean in(Integer from, Integer to, int rank) {
+			return from != null && to != null && from <= rank && rank <= to;
+		}
+
+		public boolean inTop(int rank) {
+			return in(topFrom, topTo, rank);
+		}
+
+		public boolean inTopPo(int rank) {
+			return in(topPoFrom, topPoTo, rank);
+		}
+
+		public boolean inBottomPo(int rank) {
+			return in(bottomPoFrom, bottomPoTo, rank);
+		}
+
+		public boolean inBottom(int rank) {
+			return in(bottomFrom, bottomTo, rank);
+		}
 	}
 
 	private static final String K_COUNTRY = "normalize(BTRIM(country), NFKC) = normalize(BTRIM(CAST(:country AS text)), NFKC)";
@@ -43,9 +68,9 @@ public class UpcomingBadgeMasterRepository {
 		this.masterJdbcTemplate = masterJdbcTemplate;
 	}
 
-	/** 圏の設定とリーグレベル・チーム数（圏が未設定なら 4 つとも 0。取れなければ null） */
+	/** 圏の設定とリーグレベル・チーム数（圏が未設定なら範囲は全部 null。取れなければ null） */
 	public ZoneRow findZone(String country, String league) {
-		String sql = "SELECT z.top_count, z.top_po_count, z.bottom_po_count, z.bottom_count,"
+		String sql = "SELECT z.top_from, z.top_to, z.top_po_from, z.top_po_to, z.bottom_po_from, z.bottom_po_to, z.bottom_from, z.bottom_to,"
 				+ " (SELECT MIN(league_level) FROM country_league_master WHERE " + K_COUNTRY + " AND " + K_LEAGUE + ") AS league_level,"
 				+ " (SELECT COUNT(DISTINCT team) FROM country_league_master WHERE " + K_COUNTRY + " AND " + K_LEAGUE
 				+ "   AND del_flg = '0')::INTEGER AS team_count"
@@ -56,10 +81,14 @@ public class UpcomingBadgeMasterRepository {
 			List<ZoneRow> l = masterJdbcTemplate.query(sql, new MapSqlParameterSource("country", country).addValue("league", league),
 					(rs, n) -> {
 						ZoneRow z = new ZoneRow();
-						z.setTop(rs.getInt("top_count"));
-						z.setTopPo(rs.getInt("top_po_count"));
-						z.setBottomPo(rs.getInt("bottom_po_count"));
-						z.setBottom(rs.getInt("bottom_count"));
+						z.setTopFrom(rs.getObject("top_from", Integer.class));
+						z.setTopTo(rs.getObject("top_to", Integer.class));
+						z.setTopPoFrom(rs.getObject("top_po_from", Integer.class));
+						z.setTopPoTo(rs.getObject("top_po_to", Integer.class));
+						z.setBottomPoFrom(rs.getObject("bottom_po_from", Integer.class));
+						z.setBottomPoTo(rs.getObject("bottom_po_to", Integer.class));
+						z.setBottomFrom(rs.getObject("bottom_from", Integer.class));
+						z.setBottomTo(rs.getObject("bottom_to", Integer.class));
 						z.setLeagueLevel((Integer) rs.getObject("league_level", Integer.class));
 						z.setTeamCount(rs.getInt("team_count"));
 						return z;

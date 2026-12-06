@@ -38,7 +38,8 @@ public class LeagueZoneWebRepository {
 				  FROM country_league_master GROUP BY 1, 2
 				)
 				SELECT s.country, s.league, t.league_level, COALESCE(t.team_count, 0) AS team_count,
-				       z.top_count, z.top_po_count, z.bottom_po_count, z.bottom_count, z.update_time, z.update_id
+				       z.top_from, z.top_to, z.top_po_from, z.top_po_to,
+				       z.bottom_po_from, z.bottom_po_to, z.bottom_from, z.bottom_to, z.update_time, z.update_id
 				FROM s
 				LEFT JOIN t ON t.country = s.country AND t.league = s.league
 				LEFT JOIN league_zone_master z ON BTRIM(z.country) = s.country AND BTRIM(z.league) = s.league
@@ -50,34 +51,44 @@ public class LeagueZoneWebRepository {
 			d.setLeague(rs.getString("league"));
 			d.setLeagueLevel((Integer) rs.getObject("league_level", Integer.class));
 			d.setTeamCount(rs.getInt("team_count"));
-			d.setTopCount((Integer) rs.getObject("top_count", Integer.class));
-			d.setTopPoCount((Integer) rs.getObject("top_po_count", Integer.class));
-			d.setBottomPoCount((Integer) rs.getObject("bottom_po_count", Integer.class));
-			d.setBottomCount((Integer) rs.getObject("bottom_count", Integer.class));
+			d.setTopFrom(rs.getObject("top_from", Integer.class));
+			d.setTopTo(rs.getObject("top_to", Integer.class));
+			d.setTopPoFrom(rs.getObject("top_po_from", Integer.class));
+			d.setTopPoTo(rs.getObject("top_po_to", Integer.class));
+			d.setBottomPoFrom(rs.getObject("bottom_po_from", Integer.class));
+			d.setBottomPoTo(rs.getObject("bottom_po_to", Integer.class));
+			d.setBottomFrom(rs.getObject("bottom_from", Integer.class));
+			d.setBottomTo(rs.getObject("bottom_to", Integer.class));
 			d.setUpdateTime(DateOffsetDecisionUtil.getJstLocalDateTimeString(rs, "update_time"));
 			d.setUpdateId(rs.getString("update_id"));
 			return d;
 		});
 	}
 
-	/** 登録・更新 */
-	public int upsert(String country, String league, Integer top, Integer topPo, Integer bottomPo, Integer bottom, String user) {
+	/** 登録・更新（2026-12-06 変更: 順位の範囲。v = [topFrom, topTo, topPoFrom, topPoTo, bottomPoFrom, bottomPoTo, bottomFrom, bottomTo]） */
+	public int upsert(String country, String league, Integer[] v, String user) {
 		String sql = """
-				INSERT INTO league_zone_master (country, league, top_count, top_po_count, bottom_po_count, bottom_count,
+				INSERT INTO league_zone_master (country, league, top_from, top_to, top_po_from, top_po_to,
+				                                bottom_po_from, bottom_po_to, bottom_from, bottom_to,
 				                                register_id, register_time, update_id, update_time)
-				VALUES (:country, :league, :top, :topPo, :bottomPo, :bottom, :user, CURRENT_TIMESTAMP, :user, CURRENT_TIMESTAMP)
+				VALUES (:country, :league, :v0, :v1, :v2, :v3, :v4, :v5, :v6, :v7,
+				        :user, CURRENT_TIMESTAMP, :user, CURRENT_TIMESTAMP)
 				ON CONFLICT (country, league) DO UPDATE SET
-				  top_count = EXCLUDED.top_count, top_po_count = EXCLUDED.top_po_count,
-				  bottom_po_count = EXCLUDED.bottom_po_count, bottom_count = EXCLUDED.bottom_count,
+				  top_from = EXCLUDED.top_from, top_to = EXCLUDED.top_to,
+				  top_po_from = EXCLUDED.top_po_from, top_po_to = EXCLUDED.top_po_to,
+				  bottom_po_from = EXCLUDED.bottom_po_from, bottom_po_to = EXCLUDED.bottom_po_to,
+				  bottom_from = EXCLUDED.bottom_from, bottom_to = EXCLUDED.bottom_to,
 				  update_id = EXCLUDED.update_id, update_time = CURRENT_TIMESTAMP
 				""";
-		return masterJdbcTemplate.update(sql, new MapSqlParameterSource()
-				.addValue("country", country).addValue("league", league)
-				.addValue("top", top).addValue("topPo", topPo).addValue("bottomPo", bottomPo).addValue("bottom", bottom)
-				.addValue("user", user));
+		MapSqlParameterSource p = new MapSqlParameterSource()
+				.addValue("country", country).addValue("league", league).addValue("user", user);
+		for (int i = 0; i < 8; i++) {
+			p.addValue("v" + i, v[i], java.sql.Types.SMALLINT);
+		}
+		return masterJdbcTemplate.update(sql, p);
 	}
 
-	/** 設定を消す（4 つとも空にしたとき） */
+	/** 設定を消す（全部空にしたとき） */
 	public int delete(String country, String league) {
 		return masterJdbcTemplate.update("DELETE FROM league_zone_master WHERE BTRIM(country) = :country AND BTRIM(league) = :league",
 				new MapSqlParameterSource("country", country).addValue("league", league));
