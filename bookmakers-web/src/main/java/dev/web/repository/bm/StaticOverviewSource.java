@@ -32,6 +32,7 @@ package dev.web.repository.bm;
  * 手動取得（終了済データ取得の取り直し）の record_time は取り直した日なので使わない
  * （前のシーズンの試合を今シーズンに取り直すと、今シーズンの試合に混ざっていた）。
  * 手動取得の行しか無く、試合予定マスタにも無い試合は、日付が分からないので数えない（「試合日時補正」で日時を入れれば数える）。
+ * 2026-12-05 追加: ただし match_season（B008 が付ける試合 → シーズン）でそのリーグの一番新しいシーズンの試合と分かっていれば数える。
  * 範囲の始まり（その日以降の試合だけ）は、シーズン情報の開始日時の 1 日前（2026-12-04 追加）→
  * 第 1 節の各試合の最初のリアルタイムの行のうち一番新しいもの → 試合予定マスタの第 1 節 の 14 日前。
  * （2026-12-04 変更: 以前は第 1 節のリアルタイムの行の一番新しい record_time を使っていたため、
@@ -46,7 +47,11 @@ public final class StaticOverviewSource {
 	public static final String SEASON = "STATIC";
 
 	/** 見る日数 */
-	static final int WINDOW_DAYS = 300;
+	/**
+	 * 見る日数（2026-12-05 変更: 300 → 400。ブラジルのように 1 月末に始まって 12 月に終わるシーズンは 300 日では
+	 * 第 1〜2 節が範囲の外になっていた。前のシーズンの試合は「範囲の始まり」（シーズン開始日時など）で除く）
+	 */
+	static final int WINDOW_DAYS = 400;
 
 	private StaticOverviewSource() {
 	}
@@ -169,7 +174,13 @@ public final class StaticOverviewSource {
 			+ " FROM g LEFT JOIN f fm ON fm.mid = g.match_id"
 			+ " LEFT JOIN match_date_override ov ON ov.match_key = g.mk AND ov.del_flg = '0'"
 			+ " WHERE fh IS NOT NULL AND fa IS NOT NULL AND home IS NOT NULL AND away IS NOT NULL"
-			+ "   AND COALESCE(ov.match_time, fm.t, g.live_time) >= (SELECT from_time FROM st)"
+			+ "   AND (COALESCE(ov.match_time, fm.t, g.live_time) >= (SELECT from_time FROM st)"
+			// 日付が分からない試合（手動取得の行しか無く、試合予定マスタにも無い）は、match_season でそのリーグの
+			// 一番新しいシーズンの試合と分かっていれば数える（2026-12-05 追加。ブラジルの第 3〜21 節がまとめて抜けていた）
+			+ "        OR (COALESCE(ov.match_time, fm.t, g.live_time) IS NULL AND EXISTS ("
+			+ "             SELECT 1 FROM match_season ms WHERE ms.match_id = g.match_id"
+			+ "               AND ms.season_year = (SELECT MAX(m2.season_year) FROM match_season m2"
+			+ "                                     WHERE m2.country = ms.country AND m2.league = ms.league))))"
 			+ ")"
 			+ side(true)
 			+ " UNION ALL"
