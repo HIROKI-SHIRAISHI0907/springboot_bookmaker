@@ -89,6 +89,18 @@ public class PreMatchLineupService {
 		res.setFound(true);
 		res.setStatus(text(j, "status"));
 		res.setFetchedAt(text(j, "fetchedAt"));
+		// 2026-12-06: 試合中の出場選手
+		res.setLive(j.path("live").asBoolean(false));
+		res.setMatchStatus(blankToNull(j.path("matchStatus").asText("")));
+		res.setFinished(j.path("finished").asBoolean(false));
+		for (JsonNode s : j.path("substitutions")) {
+			PreMatchLineupResponse.Substitution sub = new PreMatchLineupResponse.Substitution();
+			sub.setSide(s.path("side").asText(""));
+			sub.setMinute(blankToNull(s.path("minute").asText("")));
+			sub.setPlayerIn(blankToNull(s.path("in").asText("")));
+			sub.setPlayerOut(blankToNull(s.path("out").asText("")));
+			res.getSubstitutions().add(sub);
+		}
 		fill(res.getHome(), j, "HOME");
 		fill(res.getAway(), j, "AWAY");
 		LocalDate today = LocalDate.now(JST);
@@ -117,7 +129,19 @@ public class PreMatchLineupService {
 			pl.setCaptain(p.path("captain").asBoolean(false));
 			pl.setRow(intOrNull(p.path("row").asText("")));
 			pl.setCol(intOrNull(p.path("col").asText("")));
-			if ("STARTER".equals(p.path("kind").asText())) {
+			// 2026-12-06: 試合中（古い JSON には無いので、スタメン = 出場・ピッチにいる とする）
+			boolean starter = "STARTER".equals(p.path("kind").asText());
+			pl.setPlayed(p.has("played") ? p.path("played").asBoolean(false) : starter);
+			pl.setOnPitch(p.has("onPitch") ? p.path("onPitch").asBoolean(false) : starter);
+			pl.setSubInMinute(blankToNull(p.path("subInMinute").asText("")));
+			pl.setSubInFor(blankToNull(p.path("subInFor").asText("")));
+			pl.setSubOutMinute(blankToNull(p.path("subOutMinute").asText("")));
+			pl.setSubOutBy(blankToNull(p.path("subOutBy").asText("")));
+			pl.setGoals(p.path("goals").asInt(0));
+			pl.setOwnGoals(p.path("ownGoals").asInt(0));
+			pl.setYellow(p.path("yellow").asInt(0));
+			pl.setRed(p.path("red").asInt(0));
+			if (starter) {
 				t.getStarters().add(pl);
 			} else {
 				t.getBench().add(pl);

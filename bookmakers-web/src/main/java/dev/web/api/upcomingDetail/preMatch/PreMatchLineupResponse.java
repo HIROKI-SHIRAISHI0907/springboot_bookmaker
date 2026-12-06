@@ -29,6 +29,18 @@ public class PreMatchLineupResponse {
 
 	private TeamLineup away = new TeamLineup();
 
+	/** キックオフ後に取ったか（試合中の出場選手。2026-12-06 追加） */
+	private boolean live;
+
+	/** ページの試合の状態（"第二ハーフ" "終了" など。試合中のみ） */
+	private String matchStatus;
+
+	/** 試合が終わっているか（終わったら取り直さない） */
+	private boolean finished;
+
+	/** 交代の履歴（分の順。試合中のみ） */
+	private List<Substitution> substitutions = new ArrayList<>();
+
 	/** 補足（主力の判定に使った試合数など） */
 	private List<String> notes = new ArrayList<>();
 
@@ -63,6 +75,34 @@ public class PreMatchLineupResponse {
 		private int recentGoals;
 		/** 前の試合に出ていなかった、チームの最近の得点王（エース復帰） */
 		private boolean aceReturn;
+
+		/* ---- 試合中（2026-12-06 追加。試合前のデータでは played = スタメン、onPitch = スタメン） ---- */
+		/** 出場した（スタメン・途中出場） */
+		private boolean played;
+		/** 今ピッチにいる（途中交代・退場していない） */
+		private boolean onPitch;
+		/** 途中出場の分（"63'"）・代わった選手 */
+		private String subInMinute;
+		private String subInFor;
+		/** 途中交代の分・入った選手 */
+		private String subOutMinute;
+		private String subOutBy;
+		/** 得点・オウンゴール・警告・退場 */
+		private int goals;
+		private int ownGoals;
+		private int yellow;
+		private int red;
+	}
+
+	/** 交代 1 回 */
+	@Data
+	public static class Substitution {
+		/** HOME / AWAY */
+		private String side;
+		private String minute;
+		/** 入った選手・下がった選手 */
+		private String playerIn;
+		private String playerOut;
 	}
 
 	/** 欠場者 */
