@@ -159,8 +159,14 @@ public class RealTimeDataService {
 					continue;
 				}
 				String category = r.getDataCategory().trim();
-				int d = repo.updateNewDataCategory(r.getHomeTeamName(), r.getAwayTeamName(), category);
-				int f = futuresRepository.updateNewDataCategory(r.getHomeTeamName(), r.getAwayTeamName(), category);
+				// 今のカテゴリの指定があれば、その行だけ書き換える（同じ対戦の別の試合を巻き込まない。2026-12-06 追加）
+				String current = r.getCurrentDataCategory();
+				int d = current == null
+						? repo.updateNewDataCategory(r.getHomeTeamName(), r.getAwayTeamName(), category)
+						: repo.updateNewDataCategory(r.getHomeTeamName(), r.getAwayTeamName(), current, category);
+				int f = current == null
+						? futuresRepository.updateNewDataCategory(r.getHomeTeamName(), r.getAwayTeamName(), category)
+						: futuresRepository.updateNewDataCategory(r.getHomeTeamName(), r.getAwayTeamName(), current, category);
 				dataTotal += d;
 				futureTotal += f;
 				if (d == 0) {

@@ -1557,6 +1557,33 @@ public class BookDataRepository {
 	}
 
 	/**
+	 * 同じ対戦で、今の dataCategory が current の行だけ dataCategory を上書きする（2026-12-06 追加）。
+	 * current が空文字ならカテゴリなしの行。データカテゴリ統一管理で、同じ対戦の別の試合（プレーオフなど）を巻き込まないため。
+	 *
+	 * @return 更新された行数
+	 */
+	public int updateNewDataCategory(String homeTeamName, String awayTeamName, String currentDataCategory, String newDataCategory) {
+
+		String sql = """
+				UPDATE static_data
+				SET
+					data_category = :newDataCategory,
+					update_time = CURRENT_TIMESTAMP
+				WHERE normalize(home_team_name, NFKC) = normalize(:homeTeamName, NFKC)
+				  AND normalize(away_team_name, NFKC) = normalize(:awayTeamName, NFKC)
+				  AND normalize(BTRIM(COALESCE(data_category, '')), NFKC) = normalize(BTRIM(:currentDataCategory), NFKC)
+				""";
+
+		MapSqlParameterSource params = new MapSqlParameterSource();
+		params.addValue("homeTeamName", homeTeamName);
+		params.addValue("awayTeamName", awayTeamName);
+		params.addValue("currentDataCategory", currentDataCategory);
+		params.addValue("newDataCategory", newDataCategory);
+
+		return bmJdbcTemplate.update(sql, params);
+	}
+
+	/**
 	 * home_team_name / away_team_name (NFKC正規化) 単位で、
 	 * data_category が「終了済」の行が1件も存在しない組み合わせの
 	 * match_id / home_team_name / away_team_name を取得
