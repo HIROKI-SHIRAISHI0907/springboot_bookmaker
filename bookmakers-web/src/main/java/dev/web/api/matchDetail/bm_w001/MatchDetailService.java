@@ -30,6 +30,9 @@ import lombok.RequiredArgsConstructor;
  *   <li>順位の変動表: どちらかの順位が変わったところ（最初の行は試合開始時点）。</li>
  *   <li>スタジアムの地理情報: team_location_master（MatchVenueService）。</li>
  *   <li>勝敗確率（このままなら）: ライブ中の試合だけ。トップ画面のライブと同じ計算（未ログインは数値 null）。</li>
+ *   <li>2026-12-06: 終了済でなく、最新の行から {@link DashboardLiveService#STALE_MINUTES} 分以上データが来ていない試合は
+ *       ライブ・ハーフタイムにしない。最初の行から {@link #ABANDON_AFTER_MINUTES} 分以内なら SUSPENDED（中断の可能性）、
+ *       過ぎたら ABANDONED（途中終了）。雨天中止などで止まった試合が「LIVE」「ハーフタイム」のままになっていた。</li>
  * </ul>
  * @author shiraishitoshio
  */
@@ -39,6 +42,9 @@ public class MatchDetailService {
 
 	/** 試合の流れの点の上限（多いときは間引く） */
 	static final int MAX_POINTS = 200;
+
+	/** データが止まった試合を「途中終了」にするまでの時間（最初の行から。管理画面の LIVE_UNTIL ＝ 2時間10分と同じ） */
+	static final int ABANDON_AFTER_MINUTES = 130;
 
 	private static final Pattern NUM = Pattern.compile("-?\\d+(?:\\.\\d+)?");
 
@@ -112,6 +118,13 @@ public class MatchDetailService {
 			}
 		} else {
 			res.setStatus(statusOf(last.get("times")));
+			// 2026-12-06: 終了済でないのにデータが止まっている（中断・途中終了）
+			if (!"FINISHED".equals(res.getStatus()) && !DashboardSupport.isNotLive(last.get("times"))) {
+				String stopped = stoppedStatus(rows.get(0).get("record_time"), last.get("record_time"));
+				if (stopped != null) {
+					res.setStatus(stopped);
+				}
+			}
 		}
 
 		// ===== スタッツ比較（最新の行。両方空の項目は出さない） =====
@@ -320,6 +333,28 @@ public class MatchDetailService {
 
 	private static boolean isHalfTime(String times) {
 		return times != null && (times.contains("ハーフ") || times.equalsIgnoreCase("HT"));
+	}
+
+	/**
+	 * データが止まっている試合の状態（止まっていなければ null）。
+	 * @param firstRecordTime 最初の行の記録日時
+	 * @param lastRecordTime 最新の行の記録日時
+	 */
+	static String stoppedStatus(String firstRecordTime, String lastRecordTime) {
+		java.time.LocalDateTime last = DashboardSupport.toLocalDateTime(lastRecordTime);
+		if (last == null) {
+			return null;
+		}
+		java.time.LocalDateTime now = java.time.LocalDateTime.now(DashboardSupport.JST);
+		if (!last.isBefore(now.minusMinutes(DashboardLiveService.STALE_MINUTES))) {
+			return null;
+		}
+		java.time.LocalDateTime first = DashboardSupport.toLocalDateTime(firstRecordTime);
+		if (first != null && now.isBefore(first.plusMinutes(ABANDON_AFTER_MINUTES))) {
+			return "SUSPENDED";
+		}
+		// 古い試合（何日も前）でも終了済が無ければ途中終了として表示する
+		return "ABANDONED";
 	}
 
 	private static String statusOf(String times) {

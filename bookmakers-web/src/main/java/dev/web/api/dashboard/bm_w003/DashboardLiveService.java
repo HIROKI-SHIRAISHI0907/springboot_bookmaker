@@ -24,6 +24,8 @@ import lombok.RequiredArgsConstructor;
  * <ul>
  *   <li>static_data の試合ごとの最新行のうち、直近 {@value #LIVE_WINDOW_HOURS} 時間以内に記録があり、
  *       終了・延期・中止でない試合をライブとする。</li>
+ *   <li>2026-12-06: 最新行が {@value #STALE_MINUTES} 分より前で止まっている試合（雨天などで中断・途中終了した試合）は
+ *       ライブとしない（管理画面の「中断の可能性」と同じ基準。リアルタイムデータは数分ごとに来る）。</li>
  *   <li>注目の試合: ゴール数の見込みが一番多い試合（点差 1 以内の試合を優先）。</li>
  *   <li>今日（JST）終了した試合も集計（数字カード）用に返す（{@link #snapshot()}）。</li>
  * </ul>
@@ -35,6 +37,9 @@ public class DashboardLiveService {
 
 	/** この時間より前の記録で止まっている試合はライブとしない */
 	static final int LIVE_WINDOW_HOURS = 4;
+
+	/** 最新行がこの分数より前で止まっている試合はライブとしない（2026-12-06 追加。MatchStatusResolver.SUSPECT_AFTER と同じ） */
+	public static final int STALE_MINUTES = 30;
 
 	private final DashboardMatchRepository matchRepository;
 
@@ -116,6 +121,10 @@ public class DashboardLiveService {
 				continue;
 			}
 			if (recorded != null && recorded.isBefore(liveFrom)) {
+				continue;
+			}
+			// 2026-12-06: データが止まっている試合（中断・途中終了）はライブにしない
+			if (recorded != null && recorded.isBefore(now.minusMinutes(STALE_MINUTES))) {
 				continue;
 			}
 			snap.live.add(toItem(row));
