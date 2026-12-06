@@ -132,4 +132,33 @@ public interface PostponedDataPurgeRepository {
 			</script>
 			""")
 	int deleteRealDataProcess(@Param("matchIds") List<String> matchIds);
+
+	/**
+	 * 途中で止まった試合（2026-12-06 追加。InterruptedMatchPurgeService）。
+	 * <ul>
+	 *   <li>最新の記録が {@code days} 日以内で、{@code stoppedHours} 時間より前（もう動いていない）。</li>
+	 *   <li>同じ match_id に終了済の行が無い（雨天中止・中断など）。</li>
+	 * </ul>
+	 * record_time は日本時間の timestamp。返す日時は "yyyy-MM-dd HH:mm:ss"（日本時間）。
+	 */
+	@Select("""
+			SELECT
+			  BTRIM(s.match_id)                                                     AS "matchId",
+			  MIN(s.home_team_name)                                                 AS "homeTeamName",
+			  MIN(s.away_team_name)                                                 AS "awayTeamName",
+			  (array_agg(s.data_category ORDER BY s.record_time DESC))[1]           AS "dataCategory",
+			  to_char(MIN(s.record_time), 'YYYY-MM-DD HH24:MI:SS')                  AS "firstRecordTime",
+			  to_char(MAX(s.record_time), 'YYYY-MM-DD HH24:MI:SS')                  AS "lastRecordTime",
+			  COUNT(*)                                                              AS "rows"
+			FROM static_data s
+			WHERE NULLIF(BTRIM(s.match_id), '') IS NOT NULL
+			  AND s.record_time >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo') - (#{days} * INTERVAL '1 day')
+			GROUP BY BTRIM(s.match_id)
+			HAVING MAX(s.record_time) < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo') - (#{stoppedHours} * INTERVAL '1 hour')
+			   AND NOT bool_or(REPLACE(BTRIM(normalize(COALESCE(s.times, ''), NFKC)), ' ', '') = '終了済')
+			ORDER BY MIN(s.record_time)
+			""")
+	List<java.util.Map<String, Object>> findInterruptedMatches(
+			@Param("days") int days,
+			@Param("stoppedHours") int stoppedHours);
 }

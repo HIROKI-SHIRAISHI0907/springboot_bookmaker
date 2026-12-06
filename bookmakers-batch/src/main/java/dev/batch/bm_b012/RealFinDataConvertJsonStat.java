@@ -65,6 +65,16 @@ import dev.common.util.DateOffsetDecisionUtil;
  *   <li>形: { "yyyy-MM-dd": [ {"url": ..., "matchKey": ...}, ... ] }</li>
  *   <li>ここで失敗しても fin の JSON の作成は続ける（ログに出すだけ）。</li>
  * </ul>
+ *
+ * <p>2026-12-06 追加: 後から登録された予定の拾い直し</p>
+ * <ul>
+ *   <li>未来データを後から手で登録した試合（例: 12/3 の試合を 12/4 の昼に CSV アップロード）は、
+ *       0:10 の時点で future_master に無いため、前日分だけを見ていると終了済・試合詳細のどちらも取られなかった。</li>
+ *   <li>終了済: 試合日が前日〜その {@link #RETRY_LATE_DAYS} 日前（＝今日の 1〜7 日前）で、まだ終了済が無い試合を対象にする。</li>
+ *   <li>試合詳細（B016）: 同じ期間で、match_detail_match にまだ1件も無い試合を対象にする
+ *       （既存の取り直し {@code findRetryDetailTargets} は一部のデータが欠けた試合だけで、1件も無い試合は拾わなかった）。</li>
+ *   <li>取れるまで毎日入るので、1 試合あたり最大 7 回。取れたら翌日からは対象外。</li>
+ * </ul>
  * @author shiraishitoshio
  */
 @Component
@@ -111,6 +121,9 @@ public class RealFinDataConvertJsonStat {
 	private static final int RETRY_DETAIL_FROM_DAYS = 1;
 	private static final int RETRY_DETAIL_TO_DAYS = 6;
 
+	/** 2026-12-06: 後から登録された予定の拾い直し。前日の何日前まで見るか（6 ＝ 今日の 7 日前まで） */
+	private static final int RETRY_LATE_DAYS = 6;
+
 	/** matchUrl が相対パスのときに付けるサイト */
 	private static final String SITE = "https://www.flashscore.co.jp";
 
@@ -120,6 +133,9 @@ public class RealFinDataConvertJsonStat {
 	private FutureMasterRepository futureMasterRepository;
 	@Autowired
 	private MatchDetailBatchRepository matchDetailBatchRepository;
+	/** 途中で止まった試合の日程が出直したら途中までのデータを消す（2026-12-06 追加） */
+	@Autowired
+	private dev.batch.bm_b008.InterruptedMatchPurgeService interruptedMatchPurgeService;
 	@Autowired
 	private ObjectMapper objectMapper;
 	@Autowired
@@ -165,20 +181,33 @@ public class RealFinDataConvertJsonStat {
 			throw new IllegalStateException("前日の日付を求められません: " + dayStart);
 		}
 
+		// 2026-12-06: 後から登録された予定を拾うため、前日〜その RETRY_LATE_DAYS 日前まで見る
+		final LocalDate fromDate = targetDate.minusDays(RETRY_LATE_DAYS);
+		final String rangeStart = startOfDayUtcIso(fromDate);
+		info(METHOD_NAME, "拾い直しの期間（日本時間）: " + fromDate + "〜" + targetDate);
+
+		// 0.2) 2026-12-06: 途中で止まった試合の日程が出直していたら、途中までのデータを先に消す
+		//      （CSV アップロードで予定を入れた場合など。消した試合は下の終了済・試合詳細の対象にもならない。失敗してもログのみ）
+		this.interruptedMatchPurgeService.run("B012");
+
 		// 0.5) B016 試合詳細スクレイピングの入力 JSON（失敗しても fin の JSON は作る）
 		//      2026-11-22: 取り直し（2〜7 日前の試合）があるので、前日の予定試合が 0 件でも先に作る
 		try {
-			writeGameDetailPath(dayStart, dayEnd, targetDate);
+			writeGameDetailPath(rangeStart, dayEnd, targetDate, fromDate);
 		} catch (Exception e) {
 			this.manageLoggerComponent.debugErrorLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME,
 					MessageCdConst.MCD00099I_LOG, e, "B016 の入力 JSON の作成に失敗しました（fin の JSON は続けて作ります）: " + e.getMessage());
 		}
 
-		// 0) 前日に予定されていた試合（future_master）
-		List<FutureEntity> futureList = futureMasterRepository.findTodayFinData(dayStart, dayEnd);
-		info(METHOD_NAME, "前日の予定試合件数: " + futureList.size());
+		// 0) 前日〜その RETRY_LATE_DAYS 日前に予定されていた試合（future_master）
+		List<FutureEntity> futureList = futureMasterRepository.findTodayFinData(rangeStart, dayEnd);
+		long prevDayCount = futureList.stream()
+				.filter(f -> targetDate.equals(toJstMatchDate(f.getFutureTime())))
+				.count();
+		info(METHOD_NAME, "前日の予定試合件数: " + prevDayCount + "（" + fromDate + "〜" + targetDate + " の合計: "
+				+ futureList.size() + "）");
 		if (futureList.isEmpty()) {
-			info(METHOD_NAME, "前日の予定試合が0件のためスキップします");
+			info(METHOD_NAME, "予定試合が0件のためスキップします");
 			return;
 		}
 
@@ -189,7 +218,7 @@ public class RealFinDataConvertJsonStat {
 
 		// 1) static_data のうち、前日の範囲に記録があり、その match_id に「終了済」(times) が無い試合（match_id ごとに1件）
 		List<SeqKeyDTO> withoutFinList = bookDataRepository.findMatchIdsWithoutFinishedCategoryByTeams(
-				teamPairs, dayStart, dayEnd);
+				teamPairs, rangeStart, dayEnd);
 		info(METHOD_NAME, "終了済が無い試合件数: " + withoutFinList.size());
 
 		// 既に出力済みの matchKey
@@ -200,6 +229,7 @@ public class RealFinDataConvertJsonStat {
 		int skippedExisting = 0;
 		int skippedOtherDate = 0;
 		int urlMismatch = 0;
+		int lateCount = 0;
 		for (SeqKeyDTO dto : withoutFinList) {
 			String matchId = dto.getMatchId() == null ? "" : dto.getMatchId().trim();
 			if (matchId.isEmpty()) {
@@ -213,10 +243,13 @@ public class RealFinDataConvertJsonStat {
 			if (matchDate == null) {
 				continue;
 			}
-			// 前日（日本時間）以外の日付は出さない（念のため）
-			if (!targetDate.equals(matchDate)) {
+			// 期間（日本時間の fromDate〜前日）以外の日付は出さない（念のため）
+			if (matchDate.isBefore(fromDate) || matchDate.isAfter(targetDate)) {
 				skippedOtherDate++;
 				continue;
+			}
+			if (matchDate.isBefore(targetDate)) {
+				lateCount++;
 			}
 
 			// mid が matchId と一致する URL を優先して取る。一致しなければ URL を付けない（unresolved 扱い）
@@ -240,9 +273,10 @@ public class RealFinDataConvertJsonStat {
 			}
 		}
 		info(METHOD_NAME, "既存matchKeyでスキップ: " + skippedExisting
-				+ " / 前日以外でスキップ: " + skippedOtherDate
+				+ " / 期間外でスキップ: " + skippedOtherDate
 				+ " / URL不一致: " + urlMismatch
-				+ " / 出力対象: " + itemsByMatchId.size());
+				+ " / 出力対象: " + itemsByMatchId.size()
+				+ "（うち前日より前の拾い直し: " + lateCount + "）");
 
 		if (itemsByMatchId.isEmpty()) {
 			info(METHOD_NAME, "出力対象が0件のためファイル出力・アップロードをスキップします");
@@ -271,7 +305,7 @@ public class RealFinDataConvertJsonStat {
 	 * B016 試合詳細スクレイピングの入力 JSON（b016_game_detail_path_&lt;連番&gt;.json）を作る（2026-11 追加）
 	 * @return 書いた試合数（0 なら何もしない）
 	 */
-	int writeGameDetailPath(String dayStart, String dayEnd, LocalDate targetDate) throws Exception {
+	int writeGameDetailPath(String dayStart, String dayEnd, LocalDate targetDate, LocalDate fromDate) throws Exception {
 		final String METHOD_NAME = "writeGameDetailPath";
 		final String bucket = pathConfig.getS3BucketsDetailData();
 
@@ -281,6 +315,7 @@ public class RealFinDataConvertJsonStat {
 		Map<String, String> urlByMid = new LinkedHashMap<>();
 		int registered = 0;
 		int otherDate = 0;
+		int late = 0;
 		for (FutureEntity g : games) {
 			String url = normalizeUrl(g.getGameLink());
 			String mid = extractMid(url);
@@ -288,7 +323,8 @@ public class RealFinDataConvertJsonStat {
 				continue;
 			}
 			LocalDate date = toJstMatchDate(g.getFutureTime());
-			if (date == null || !targetDate.equals(date)) {
+			// 2026-12-06: 前日だけでなく fromDate〜前日（後から登録された予定の拾い直し）
+			if (date == null || date.isBefore(fromDate) || date.isAfter(targetDate)) {
 				otherDate++;
 				continue;
 			}
@@ -296,11 +332,15 @@ public class RealFinDataConvertJsonStat {
 				registered++;
 				continue;
 			}
+			if (date.isBefore(targetDate)) {
+				late++;
+			}
 			dateByMid.put(mid, date.toString());
 			urlByMid.put(mid, url);
 		}
-		info(METHOD_NAME, "B016 対象: 前日の試合=" + games.size() + " / 試合詳細登録済み=" + registered
-				+ " / 前日以外=" + otherDate + " / 出力=" + urlByMid.size());
+		info(METHOD_NAME, "B016 対象: " + fromDate + "〜" + targetDate + " の試合=" + games.size()
+				+ " / 試合詳細登録済み=" + registered + " / 期間外=" + otherDate + " / 出力=" + urlByMid.size()
+				+ "（うち前日より前の拾い直し: " + late + "）");
 
 		// 2026-11-22: 取り直し（今日の 2〜7 日前の試合で、リーグとしては提供されているのに無いデータがあるもの）
 		int retry = 0;
@@ -439,6 +479,13 @@ public class RealFinDataConvertJsonStat {
 			i++;
 		}
 		return out;
+	}
+
+	/** 日本時間の日付の 0:00 を UTC の ISO 文字列にする（例: 2026-11-27 → 2026-11-26T15:00:00Z） */
+	static String startOfDayUtcIso(LocalDate date) {
+		return DateOffsetDecisionUtil.toStartOfDayJstOffsetDateTime(date.toString())
+				.withOffsetSameInstant(ZoneOffset.UTC)
+				.format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME);
 	}
 
 	/** URL の mid=（無ければ null） */

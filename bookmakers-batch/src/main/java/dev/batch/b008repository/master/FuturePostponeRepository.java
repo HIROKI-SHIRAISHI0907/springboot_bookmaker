@@ -116,4 +116,38 @@ public interface FuturePostponeRepository {
 			this.gameLink = gameLink;
 		}
 	}
+
+	/**
+	 * 途中で止まった試合の「出直しの予定」があるか（2026-12-06 追加。InterruptedMatchPurgeService）。
+	 * <ul>
+	 *   <li>まだ始まっていない予定（start_flg = '0' かつ試合開始日時が今より後）で、
+	 *       止まった試合の最後の記録から1時間より後〜60日以内。</li>
+	 *   <li>同じ試合: game_link の mid が同じ（Flashscore は日程が変わっても同じ試合ページのことが多い。B005 の correctByMid が日時を移す）、
+	 *       または同じカード（NFKC）でカテゴリ（国: リーグ - ラウンド N）まで同じ（ラウンドがあるときだけ。別の節の同じカードを結び付けない）。</li>
+	 * </ul>
+	 * @param lastRecordTime 止まった試合の最後の記録（"yyyy-MM-dd HH:mm:ss"・日本時間）
+	 */
+	@Select("""
+			SELECT COUNT(*)
+			FROM future_master f
+			WHERE f.start_flg = '0'
+			  AND f.future_time > CURRENT_TIMESTAMP
+			  AND f.future_time >  (CAST(#{lastRecordTime} AS timestamp) AT TIME ZONE 'Asia/Tokyo') + INTERVAL '1 hour'
+			  AND f.future_time <= (CAST(#{lastRecordTime} AS timestamp) AT TIME ZONE 'Asia/Tokyo') + INTERVAL '60 days'
+			  AND (
+			        (NULLIF(BTRIM(#{mid,jdbcType=VARCHAR}), '') IS NOT NULL
+			         AND substring(f.game_link from 'mid=([^&]+)') = BTRIM(#{mid,jdbcType=VARCHAR}))
+			     OR (normalize(f.home_team_name, NFKC) = normalize(#{homeTeamName}, NFKC)
+			         AND normalize(f.away_team_name, NFKC) = normalize(#{awayTeamName}, NFKC)
+			         AND normalize(COALESCE(#{dataCategory,jdbcType=VARCHAR}, ''), NFKC) ~ 'ラウンド\\s*[0-9]'
+			         AND REPLACE(normalize(BTRIM(f.game_team_category), NFKC), ' ', '')
+			           = REPLACE(normalize(BTRIM(#{dataCategory,jdbcType=VARCHAR}), NFKC), ' ', ''))
+			  )
+			""")
+	int countRescheduled(
+			@Param("mid") String mid,
+			@Param("homeTeamName") String homeTeamName,
+			@Param("awayTeamName") String awayTeamName,
+			@Param("dataCategory") String dataCategory,
+			@Param("lastRecordTime") String lastRecordTime);
 }

@@ -65,6 +65,17 @@ public class PostponedDataPurger {
 	 */
 	@Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
 	public int purge(String mid, String home, String away, String baseTime) {
+		return purgeWithReason(mid, home, away, baseTime, REASON);
+	}
+
+	/**
+	 * 退避理由を指定して 1 試合分を退避・削除する（2026-12-06 追加。途中で止まった試合の日程が出直したとき）。
+	 *
+	 * @param reason 退避理由（static_data_postponed.purge_reason）
+	 * @see #purge(String, String, String, String)
+	 */
+	@Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+	public int purgeWithReason(String mid, String home, String away, String baseTime, String reason) {
 		final String METHOD_NAME = "purge";
 		String fill = "mid=" + mid + ", home=" + home + ", away=" + away + ", 試合開始日時=" + baseTime;
 		if (baseTime == null || baseTime.isBlank() || home == null || away == null) {
@@ -83,7 +94,7 @@ public class PostponedDataPurger {
 			matchIds.add(mid.trim());
 		}
 
-		int backup = this.purgeRepository.backupStaticData(mid, home, away, baseTime, REASON);
+		int backup = this.purgeRepository.backupStaticData(mid, home, away, baseTime, reason);
 		int deleted = this.purgeRepository.deleteStaticData(mid, home, away, baseTime);
 		if (backup != deleted) {
 			// 退避と削除の間に行が増えた・減った → ロールバックして次の実行でやり直す
@@ -94,7 +105,7 @@ public class PostponedDataPurger {
 		int rdpBackup = 0;
 		int rdpDeleted = 0;
 		if (!matchIds.isEmpty()) {
-			rdpBackup = this.purgeRepository.backupRealDataProcess(matchIds, REASON);
+			rdpBackup = this.purgeRepository.backupRealDataProcess(matchIds, reason);
 			rdpDeleted = this.purgeRepository.deleteRealDataProcess(matchIds);
 			if (rdpBackup != rdpDeleted) {
 				throw new IllegalStateException("real_data_process の退避件数と削除件数が違います（退避: " + rdpBackup
@@ -103,7 +114,7 @@ public class PostponedDataPurger {
 		}
 
 		if (deleted > 0 || rdpDeleted > 0) {
-			log(METHOD_NAME, "延期の試合のデータを退避して削除しました: static_data " + deleted + "件, real_data_process "
+			log(METHOD_NAME, "途中までのデータを退避して削除しました（" + reason + "）: static_data " + deleted + "件, real_data_process "
 					+ rdpDeleted + "件 (" + fill + ", matchIds=" + matchIds + ")");
 		}
 		return deleted;
