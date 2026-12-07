@@ -158,6 +158,7 @@ public interface CsvDetailManageRepository {
 	/**
 	 * manual用INSERT
 	 * UNIQUE(data_category, season, home_team_name, away_team_name) 前提
+	 * 2026-12-07: source_type = 'MANUAL'（手動データ）を入れる
 	 */
 	@Insert("""
 			INSERT INTO csv_detail_manage (
@@ -167,6 +168,7 @@ public interface CsvDetailManageRepository {
 			    home_team_name,
 			    away_team_name,
 			    check_fin_flg,
+			    source_type,
 			    register_id,
 			    register_time,
 			    update_id,
@@ -178,6 +180,7 @@ public interface CsvDetailManageRepository {
 			    #{homeTeamName},
 			    #{awayTeamName},
 			    #{checkFinFlg},
+			    'MANUAL',
 			    'ADMIN',
 			    CURRENT_TIMESTAMP,
 			    'ADMIN',
@@ -187,6 +190,7 @@ public interface CsvDetailManageRepository {
 			DO UPDATE SET
 			    csv_id = EXCLUDED.csv_id,
 			    check_fin_flg = EXCLUDED.check_fin_flg,
+			    source_type = EXCLUDED.source_type,
 			    update_id = 'ADMIN',
 			    update_time = CURRENT_TIMESTAMP
 			""")

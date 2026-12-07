@@ -162,4 +162,22 @@ public interface BookCsvDetailManageRepository {
 			""")
 	int updateByCsvId(CsvDetailManageEntity entity);
 
+	/**
+	 * csv_id の行の作られ方（source_type）を更新する（2026-12-07 追加）。
+	 *
+	 * @param csvId CSV のキー
+	 * @param sourceType AUTO / FILLED / MANUAL
+	 * @return 更新件数
+	 */
+	@Update("""
+			UPDATE csv_detail_manage
+			SET
+			    source_type = #{sourceType},
+			    update_time = CURRENT_TIMESTAMP,
+			    update_id = 'ADMIN'
+			WHERE
+				csv_id = #{csvId}
+			AND source_type IS DISTINCT FROM #{sourceType}
+			""")
+	int updateSourceType(@Param("csvId") String csvId, @Param("sourceType") String sourceType);
 }

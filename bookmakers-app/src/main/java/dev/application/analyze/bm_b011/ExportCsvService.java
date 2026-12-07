@@ -869,7 +869,8 @@ public class ExportCsvService {
 	                resolvedCategory,
 	                homeTeamName,
 	                awayTeamName,
-	                item.getSeqIds());
+	                item.getSeqIds(),
+	                sourceTypeOf(result));
 	        step = "writeLocalCsv";
 	        logInfo(METHOD_NAME, "writeLocalCsv() 開始 filePath=" + art.getFilePath());
 	        writeLocalCsv(art);
@@ -997,7 +998,7 @@ public class ExportCsvService {
 						CsvExportErrorReporter.matchIdOfSeqs(meta.getSeqIds()), null);
 			}
 			try {
-				upsertCsvDetailManage(csvId, dataCategory, season, home, away, parentMethod);
+				upsertCsvDetailManage(csvId, dataCategory, season, home, away, meta.getSourceType(), parentMethod);
 			} catch (Exception ex) {
 				logError(METHOD_NAME, "csv_detail_manage 更新失敗 index=" + index
 						+ ", csvId=" + shortKey(csvId), ex);
@@ -1148,6 +1149,7 @@ public class ExportCsvService {
 	 * @param season シーズン年
 	 * @param home ホームチーム名
 	 * @param away アウェイチーム名
+	 * @param sourceType 作られ方（AUTO / FILLED。2026-12-07 追加）
 	 * @param parentMethod 呼び出し元メソッド名（ログ用）
 	 */
 	private void upsertCsvDetailManage(
@@ -1156,6 +1158,7 @@ public class ExportCsvService {
 			String season,
 			String home,
 			String away,
+			String sourceType,
 			String parentMethod) {
 		final String METHOD_NAME = "upsertCsvDetailManage";
 		CsvDetailManageEntity entity = new CsvDetailManageEntity();
@@ -1220,6 +1223,27 @@ public class ExportCsvService {
 					PROJECT_NAME, CLASS_NAME, METHOD_NAME, messageCd,
 					"csv_detail_manage 登録件数: " + result + "件 (" + context + ", csvId=" + csvId + ")");
 		}
+		// 2026-12-07: 作られ方（AUTO / FILLED）を入れる（登録・更新のどちらでも。反映済みで何も変えなかった場合は上で return 済み）
+		this.csvDetailManageRepository.updateSourceType(csvId, sourceType);
+	}
+
+	/** source_type の値（2026-12-07 追加） */
+	static final String SOURCE_TYPE_AUTO = "AUTO";
+	static final String SOURCE_TYPE_FILLED = "FILLED";
+
+	/**
+	 * CSV の行から作られ方を決める（2026-12-07 追加）。
+	 * 手動で取り直した行（static_data.add_manual_flg = '1'）を 1 行でも含めば FILLED（欠け値を埋めた CSV）、無ければ AUTO。
+	 */
+	static String sourceTypeOf(List<DataEntity> rows) {
+		if (rows != null) {
+			for (DataEntity r : rows) {
+				if (r != null && "1".equals(safe(r.getAddManualFlg()).trim())) {
+					return SOURCE_TYPE_FILLED;
+				}
+			}
+		}
+		return SOURCE_TYPE_AUTO;
 	}
 	/**
 	 * ログ出力用に「dataCategory(season): home vs away」形式のコンテキスト文字列を組み立てる。
@@ -2804,17 +2828,24 @@ public class ExportCsvService {
 		private final String awayTeamName;
 		/** CSV にした seq_key（match_id の判定に使う） */
 		private final List<String> seqIds;
+		/** csv_detail_manage.source_type（AUTO / FILLED。2026-12-07 追加） */
+		private final String sourceType;
 		private CsvOutputMeta(
 				String relativeCsvKey,
 				String dataCategory,
 				String homeTeamName,
 				String awayTeamName,
-				List<String> seqIds) {
+				List<String> seqIds,
+				String sourceType) {
 			this.relativeCsvKey = relativeCsvKey;
 			this.dataCategory = dataCategory;
 			this.homeTeamName = homeTeamName;
 			this.awayTeamName = awayTeamName;
 			this.seqIds = seqIds == null ? Collections.emptyList() : seqIds;
+			this.sourceType = sourceType;
+		}
+		public String getSourceType() {
+			return sourceType;
 		}
 		public List<String> getSeqIds() {
 			return seqIds;
