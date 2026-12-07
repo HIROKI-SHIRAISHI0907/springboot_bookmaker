@@ -166,7 +166,7 @@ public interface BookCsvDetailManageRepository {
 	 * csv_id の行の作られ方（source_type）を更新する（2026-12-07 追加）。
 	 *
 	 * @param csvId CSV のキー
-	 * @param sourceType AUTO / FILLED / MANUAL
+	 * @param sourceType 01 自動作成 / 02 手動作成 / 03 欠け値
 	 * @return 更新件数
 	 */
 	@Update("""

@@ -1149,7 +1149,7 @@ public class ExportCsvService {
 	 * @param season シーズン年
 	 * @param home ホームチーム名
 	 * @param away アウェイチーム名
-	 * @param sourceType 作られ方（AUTO / FILLED。2026-12-07 追加）
+	 * @param sourceType 作られ方（01 自動作成 / 03 欠け値。2026-12-07 追加）
 	 * @param parentMethod 呼び出し元メソッド名（ログ用）
 	 */
 	private void upsertCsvDetailManage(
@@ -1223,17 +1223,19 @@ public class ExportCsvService {
 					PROJECT_NAME, CLASS_NAME, METHOD_NAME, messageCd,
 					"csv_detail_manage 登録件数: " + result + "件 (" + context + ", csvId=" + csvId + ")");
 		}
-		// 2026-12-07: 作られ方（AUTO / FILLED）を入れる（登録・更新のどちらでも。反映済みで何も変えなかった場合は上で return 済み）
+		// 2026-12-07: 作られ方（01 自動作成 / 03 欠け値）を入れる（登録・更新のどちらでも。反映済みで何も変えなかった場合は上で return 済み）
 		this.csvDetailManageRepository.updateSourceType(csvId, sourceType);
 	}
 
-	/** source_type の値（2026-12-07 追加） */
-	static final String SOURCE_TYPE_AUTO = "AUTO";
-	static final String SOURCE_TYPE_FILLED = "FILLED";
+	/** source_type の値（2026-12-07 追加。2026-12-08: コード値に変更。02 = 手動作成は BM_M097 が入れる） */
+	/** 01: 自動作成（リアルタイムデータから作った CSV） */
+	static final String SOURCE_TYPE_AUTO = "01";
+	/** 03: 欠け値（手動で取り直した行を含む CSV） */
+	static final String SOURCE_TYPE_FILLED = "03";
 
 	/**
 	 * CSV の行から作られ方を決める（2026-12-07 追加）。
-	 * 手動で取り直した行（static_data.add_manual_flg = '1'）を 1 行でも含めば FILLED（欠け値を埋めた CSV）、無ければ AUTO。
+	 * 手動で取り直した行（static_data.add_manual_flg = '1'）を 1 行でも含めば 03（欠け値）、無ければ 01（自動作成）。
 	 */
 	static String sourceTypeOf(List<DataEntity> rows) {
 		if (rows != null) {
@@ -2828,7 +2830,7 @@ public class ExportCsvService {
 		private final String awayTeamName;
 		/** CSV にした seq_key（match_id の判定に使う） */
 		private final List<String> seqIds;
-		/** csv_detail_manage.source_type（AUTO / FILLED。2026-12-07 追加） */
+		/** csv_detail_manage.source_type（01 自動作成 / 03 欠け値。2026-12-07 追加） */
 		private final String sourceType;
 		private CsvOutputMeta(
 				String relativeCsvKey,
