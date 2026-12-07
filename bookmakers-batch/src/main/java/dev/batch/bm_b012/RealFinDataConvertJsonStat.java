@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import dev.batch.bm_b010.SeqKeyDTO;
 import dev.batch.repository.bm.BookDataRepository;
+import dev.batch.repository.bm.FetchRequestStatusBatchRepository;
 import dev.batch.repository.bm.MatchDetailBatchRepository;
 import dev.batch.repository.master.FutureMasterRepository;
 import dev.common.config.PathConfig;
@@ -131,6 +132,9 @@ public class RealFinDataConvertJsonStat {
 	private BookDataRepository bookDataRepository;
 	@Autowired
 	private FutureMasterRepository futureMasterRepository;
+	/** 自動で JSON に入れた試合を「依頼中」にする（突合画面の取得状況。2026-12-08 追加） */
+	@Autowired
+	private FetchRequestStatusBatchRepository fetchRequestStatusBatchRepository;
 	@Autowired
 	private MatchDetailBatchRepository matchDetailBatchRepository;
 	@Autowired
@@ -295,6 +299,32 @@ public class RealFinDataConvertJsonStat {
 		final String s3Key = S3_PREFIX + fileName;
 		s3Operator.uploadFile(outputBucket, s3Key, jsonFilePath);
 		info(METHOD_NAME, "アップロード完了: s3://" + outputBucket + "/" + s3Key + " 件数=" + itemsByMatchId.size());
+
+		// 6) 突合画面の「取得状況」に出すため、入れた試合を「依頼中」にする（2026-12-08 追加。失敗してもログのみ）
+		markQueued(FetchRequestStatusBatchRepository.KIND_FINISHED, itemsByMatchId.keySet(), s3Key);
+	}
+
+	/** 自動での依頼（突合画面の取得状況の update_id） */
+	private static final String FETCH_REQUEST_USER = "B012";
+
+	/**
+	 * 取得の JSON に入れた試合を fetch_request_status の「依頼中」にする（2026-12-08 追加）。
+	 * 画面から依頼したときと同じ形。失敗しても JSON はもう置いてあるので、ログに出すだけ。
+	 */
+	private void markQueued(String kind, java.util.Collection<String> matchIds, String jsonKey) {
+		final String METHOD_NAME = "markQueued";
+		List<String> mids = new ArrayList<>(new java.util.LinkedHashSet<>(matchIds));
+		mids.removeIf(m -> m == null || m.isBlank());
+		if (mids.isEmpty()) {
+			return;
+		}
+		try {
+			int n = fetchRequestStatusBatchRepository.upsertQueued(kind, mids, jsonKey, FETCH_REQUEST_USER);
+			info(METHOD_NAME, "取得状況を依頼中にしました kind=" + kind + " 件数=" + n + " json=" + jsonKey);
+		} catch (Exception e) {
+			this.manageLoggerComponent.debugErrorLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME,
+					MessageCdConst.MCD00099I_LOG, e, "取得状況（fetch_request_status）を依頼中にできませんでした kind=" + kind + " json=" + jsonKey);
+		}
 	}
 
 	/**
@@ -385,6 +415,8 @@ public class RealFinDataConvertJsonStat {
 				}
 				s3Operator.putJson(bucket, key, json);
 				info(METHOD_NAME, "アップロード完了: s3://" + bucket + "/" + key + " 試合数=" + matches);
+				// 突合画面の「取得状況」に出すため、入れた試合を「依頼中」にする（2026-12-08 追加）
+				markQueued(FetchRequestStatusBatchRepository.KIND_DETAIL, urlByMid.keySet(), key);
 				return matches;
 			}
 			throw new IllegalStateException("B016 の入力 JSON の連番を決められませんでした（" + GAME_DETAIL_PATH_RETRY
