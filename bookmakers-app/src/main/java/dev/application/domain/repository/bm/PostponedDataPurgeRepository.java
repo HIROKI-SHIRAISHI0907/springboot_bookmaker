@@ -130,4 +130,35 @@ public interface PostponedDataPurgeRepository {
 			</script>
 			""")
 	int deleteRealDataProcess(@Param("matchIds") List<String> matchIds);
+
+	/**
+	 * seq_key を指定して static_data の行を static_data_postponed にコピーする
+	 * （中断した試合をやり直したときの、前の日の途中までの行。B011。2026-12-08 追加）。
+	 *
+	 * @return コピーした行数
+	 */
+	@Insert("""
+			<script>
+			INSERT INTO static_data_postponed
+			SELECT s.*, CURRENT_TIMESTAMP, CAST(#{reason} AS text)
+			FROM static_data s
+			WHERE s.seq_key IN
+			  <foreach collection="seqKeys" item="k" open="(" separator="," close=")">#{k}</foreach>
+			</script>
+			""")
+	int backupStaticDataBySeqKeys(@Param("seqKeys") List<String> seqKeys, @Param("reason") String reason);
+
+	/**
+	 * seq_key を指定して static_data の行を削除する（{@link #backupStaticDataBySeqKeys} の後に呼ぶ。2026-12-08 追加）。
+	 *
+	 * @return 削除した行数
+	 */
+	@Delete("""
+			<script>
+			DELETE FROM static_data
+			WHERE seq_key IN
+			  <foreach collection="seqKeys" item="k" open="(" separator="," close=")">#{k}</foreach>
+			</script>
+			""")
+	int deleteStaticDataBySeqKeys(@Param("seqKeys") List<String> seqKeys);
 }

@@ -9,6 +9,8 @@ import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.text.Normalizer;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -146,6 +148,9 @@ public class ExportCsvService {
 	private BookCsvDetailManageRepository csvDetailManageRepository;
 	@Autowired
 	private CountryLeagueSeasonMasterBatchRepository countryLeagueSeasonMasterBatchRepository;
+	/** 中断した試合をやり直したとき、前の日の途中までの行を退避・削除する（2026-12-08 追加） */
+	@Autowired
+	private dev.application.domain.repository.bm.PostponedDataPurgeRepository postponedDataPurgeRepository;
 	@Autowired
 	private RootCauseWrapper rootCauseWrapper;
 	@Autowired
@@ -827,10 +832,20 @@ public class ExportCsvService {
 	            + ", ids=" + item.getSeqIds()
 	            + ", localMode=" + localMode);
 	    try {
+	        // 2026-12-08: 途中で中断した試合（雷・雨天など）を別の日に再開・やり直しした場合の扱い
+	        //   再開   → 前の日の行も使って CSV を作り、source_type = '04'（中断再開。B006 は取り込まない）
+	        //   やり直し → 前の日の途中までの行を退避・削除し、やり直した日の行だけで CSV を作る
+	        step = "checkInterruption";
+	        List<String> seqIds = item.getSeqIds();
+	        InterruptionCheck interruption = checkInterruption(seqIds);
+	        if (interruption.type == InterruptionType.REPLAY) {
+	            purgeReplayedRows(interruption, item.getRelativeKey());
+	            seqIds = interruption.newIds;
+	        }
 	        step = "fetchAndFilter";
 	        logInfo(METHOD_NAME, "fetchAndFilter() 開始 relativeKey=" + shortKey(item.getRelativeKey()));
 	        List<DataEntity> result = fetchAndFilter(
-	                item.getSeqIds(),
+	                seqIds,
 	                csvArtifactResource,
 	                parentMethod,
 	                "processSingleWorkItem: " + item.getRelativeKey());
@@ -869,8 +884,8 @@ public class ExportCsvService {
 	                resolvedCategory,
 	                homeTeamName,
 	                awayTeamName,
-	                item.getSeqIds(),
-	                sourceTypeOf(result));
+	                seqIds,
+	                interruption.type == InterruptionType.RESUME ? SOURCE_TYPE_RESUMED : sourceTypeOf(result));
 	        step = "writeLocalCsv";
 	        logInfo(METHOD_NAME, "writeLocalCsv() 開始 filePath=" + art.getFilePath());
 	        writeLocalCsv(art);
@@ -1232,6 +1247,199 @@ public class ExportCsvService {
 	static final String SOURCE_TYPE_AUTO = "01";
 	/** 03: 欠け値（手動で取り直した行を含む CSV） */
 	static final String SOURCE_TYPE_FILLED = "03";
+	/** 04: 中断再開（途中で中断し、別の日に続きから再開した試合。B006 は取り込まない。2026-12-08 追加） */
+	static final String SOURCE_TYPE_RESUMED = "04";
+
+	/** 中断とみなす記録の間隔（試合中の行の間がこれ以上あいたら、別の日に再開・やり直しした試合） */
+	static final long INTERRUPT_GAP_MINUTES = 6L * 60L;
+	/** やり直しで退避・削除するときの理由（static_data_postponed.purge_reason） */
+	static final String REPLAY_PURGE_REASON = "中断→やり直し";
+
+	/** 中断の判定結果の種類 */
+	enum InterruptionType {
+		/** 中断なし */
+		NONE,
+		/** 中断して、別の日に続きから再開した */
+		RESUME,
+		/** 中断して、別の日に最初からやり直した */
+		REPLAY
+	}
+
+	/** 中断の判定結果 */
+	static final class InterruptionCheck {
+		final InterruptionType type;
+		/** 中断より前の行の seq_key（やり直しのとき退避・削除する） */
+		final List<String> oldIds;
+		/** 中断より後の行の seq_key（やり直しのとき CSV に使う） */
+		final List<String> newIds;
+		final String detail;
+
+		InterruptionCheck(InterruptionType type, List<String> oldIds, List<String> newIds, String detail) {
+			this.type = type;
+			this.oldIds = oldIds;
+			this.newIds = newIds;
+			this.detail = detail;
+		}
+
+		static InterruptionCheck none() {
+			return new InterruptionCheck(InterruptionType.NONE, Collections.emptyList(), Collections.emptyList(), "");
+		}
+	}
+
+	/**
+	 * 試合が途中で中断して別の日に再開・やり直しされたかを判定する（2026-12-08 追加）。
+	 * <ol>
+	 *   <li>試合中に記録した行（手動取得 add_manual_flg = '1' を除く）を記録日時の順に並べ、
+	 *       間が {@value #INTERRUPT_GAP_MINUTES} 分以上あいた所を中断とみなす（いちばん大きい間）。</li>
+	 *   <li>中断の後の最初の行が、中断の前の最後の行より 2 分以上前の試合時間、
+	 *       または中断の前は 0-0 以外なのに後は 0-0 → やり直し。それ以外 → 再開（止まった時間から続く）。</li>
+	 * </ol>
+	 */
+	private InterruptionCheck checkInterruption(List<String> ids) {
+		final String METHOD_NAME = "checkInterruption";
+		if (ids == null || ids.size() < 2) {
+			return InterruptionCheck.none();
+		}
+		List<DataEntity> raw = this.bookCsvDataRepository.findByData(ids);
+		if (raw == null || raw.size() < 2) {
+			return InterruptionCheck.none();
+		}
+		List<DataEntity> live = new ArrayList<>();
+		for (DataEntity d : raw) {
+			if (d != null && !"1".equals(safe(d.getAddManualFlg()).trim()) && parseRecordTime(d.getRecordTime()) != null) {
+				live.add(d);
+			}
+		}
+		if (live.size() < 2) {
+			return InterruptionCheck.none();
+		}
+		live.sort(Comparator.comparing((DataEntity d) -> parseRecordTime(d.getRecordTime())));
+		int cut = -1;
+		long maxGap = 0L;
+		for (int i = 1; i < live.size(); i++) {
+			long gap = ChronoUnit.MINUTES.between(parseRecordTime(live.get(i - 1).getRecordTime()),
+					parseRecordTime(live.get(i).getRecordTime()));
+			if (gap > maxGap) {
+				maxGap = gap;
+				cut = i;
+			}
+		}
+		if (cut < 0 || maxGap < INTERRUPT_GAP_MINUTES) {
+			return InterruptionCheck.none();
+		}
+		LocalDateTime cutTime = parseRecordTime(live.get(cut).getRecordTime());
+		DataEntity lastBefore = live.get(cut - 1);
+		DataEntity firstAfter = live.get(cut);
+		double before = progressOf(live.subList(0, cut));
+		double after = progressOfFirst(firstAfter);
+		boolean afterZero = isZeroZero(firstAfter);
+		boolean beforeZero = isZeroZero(lastBefore);
+		boolean replay = (after + 2.0 < before) || (afterZero && !beforeZero);
+
+		List<String> oldIds = new ArrayList<>();
+		List<String> newIds = new ArrayList<>();
+		for (DataEntity d : raw) {
+			if (d == null) {
+				continue;
+			}
+			LocalDateTime t = parseRecordTime(d.getRecordTime());
+			String key = safe(d.getSeqKey()).trim();
+			if (key.isEmpty()) {
+				continue;
+			}
+			if (t != null && t.isBefore(cutTime)) {
+				oldIds.add(key);
+			} else {
+				newIds.add(key);
+			}
+		}
+		String detail = "中断 " + maxGap + " 分（" + safe(lastBefore.getTimes()) + " " + safe(lastBefore.getHomeScore()) + "-"
+				+ safe(lastBefore.getAwayScore()) + " → " + safe(firstAfter.getTimes()) + " " + safe(firstAfter.getHomeScore())
+				+ "-" + safe(firstAfter.getAwayScore()) + "）";
+		InterruptionType type = replay ? InterruptionType.REPLAY : InterruptionType.RESUME;
+		logInfo(METHOD_NAME, "中断した試合 type=" + type + ", " + detail + ", 前=" + oldIds.size() + "行, 後=" + newIds.size() + "行");
+		return new InterruptionCheck(type, oldIds, newIds, detail);
+	}
+
+	/**
+	 * やり直した試合の、前の日の途中までの行を static_data_postponed に退避してから削除する（2026-12-08 追加）。
+	 * 退避と削除の件数が違えば例外（その試合の CSV は作らない。次の実行で取り直す）。
+	 */
+	private void purgeReplayedRows(InterruptionCheck check, String relativeKey) {
+		final String METHOD_NAME = "purgeReplayedRows";
+		if (check.oldIds.isEmpty()) {
+			return;
+		}
+		int backup = this.postponedDataPurgeRepository.backupStaticDataBySeqKeys(check.oldIds, REPLAY_PURGE_REASON);
+		int deleted = this.postponedDataPurgeRepository.deleteStaticDataBySeqKeys(check.oldIds);
+		if (backup != deleted) {
+			throw new IllegalStateException("やり直しの退避件数と削除件数が違います（退避: " + backup + "件, 削除: " + deleted
+					+ "件, " + shortKey(relativeKey) + "）");
+		}
+		logInfo(METHOD_NAME, "やり直した試合の前の日の行を退避して削除しました: " + deleted + "件 (" + shortKey(relativeKey) + ", "
+				+ check.detail + ")");
+	}
+
+	/** record_time（"yyyy-MM-dd HH:mm:ss"。後ろに小数・タイムゾーンが付いていても先頭 19 文字で読む）。読めなければ null */
+	static LocalDateTime parseRecordTime(String v) {
+		String s = safe(v).trim();
+		if (s.length() < 19) {
+			return null;
+		}
+		try {
+			return LocalDateTime.parse(s.substring(0, 19).replace(' ', 'T'));
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	/** 行の試合時間を分にする（ハーフタイム = 45.5、終了済 = 200。数字は "28:12" "45+1'" の先頭の数字）。読めなければ -1 */
+	static double minuteOf(DataEntity d) {
+		String t = safe(d.getTimes()).trim();
+		if (TIMES_HALFTIME.equals(t)) {
+			return 45.5;
+		}
+		if (TIMES_FINISHED.equals(t)) {
+			return 200.0;
+		}
+		if (!isNumericTimesValue(t)) {
+			return -1.0;
+		}
+		StringBuilder digits = new StringBuilder();
+		for (char c : t.toCharArray()) {
+			if (Character.isDigit(c)) {
+				digits.append(c);
+			} else {
+				break;
+			}
+		}
+		if (digits.length() == 0) {
+			return -1.0;
+		}
+		double m = Double.parseDouble(digits.toString());
+		return t.contains("+") ? m + 0.5 : m;
+	}
+
+	/** 中断の前の、いちばん進んだ試合時間（分） */
+	static double progressOf(List<DataEntity> rows) {
+		double max = -1.0;
+		for (DataEntity d : rows) {
+			max = Math.max(max, minuteOf(d));
+		}
+		return max;
+	}
+
+	/** 中断の後の最初の行の試合時間（分） */
+	static double progressOfFirst(DataEntity d) {
+		return minuteOf(d);
+	}
+
+	/** スコアが 0-0（空は 0 とみなす） */
+	static boolean isZeroZero(DataEntity d) {
+		String h = safe(d.getHomeScore()).trim();
+		String a = safe(d.getAwayScore()).trim();
+		return (h.isEmpty() || "0".equals(h)) && (a.isEmpty() || "0".equals(a));
+	}
 
 	/**
 	 * CSV の行から作られ方を決める（2026-12-07 追加）。
