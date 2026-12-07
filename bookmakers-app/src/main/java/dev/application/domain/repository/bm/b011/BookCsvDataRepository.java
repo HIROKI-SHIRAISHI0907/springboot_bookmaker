@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import dev.application.analyze.bm_b011.CsvPreviewRow;
 import dev.application.analyze.bm_b011.SeqWithKey;
@@ -332,4 +333,51 @@ public interface BookCsvDataRepository {
     String findMatchDateByTeams(@Param("dataCategory") String dataCategory,
                                 @Param("homeTeamName") String homeTeamName,
                                 @Param("awayTeamName") String awayTeamName);
+
+	/**
+	 * 同じ試合（match_id）で、ラウンド付きのカテゴリが 1 種類だけあり、ラウンド無しの行もある試合（2026-12-08 追加）。
+	 * <p>例: 「コロンビア: プリメーラ A」が 40 行、「コロンビア: プリメーラ A - ラウンド 16」が 1 行。
+	 * ラウンド無しの行のカテゴリが、ラウンド付きの「国: リーグ（ - サブリーグ）」と同じ（または空）のときだけ対象。
+	 * ラウンド付きが 2 種類以上ある試合は、どれが正しいか分からないので対象にしない。</p>
+	 *
+	 * @return [{ matchId, category（ラウンド付き。NFKC・前後空白除く） }]
+	 */
+	@Select("""
+			WITH c AS (
+			  SELECT BTRIM(match_id) AS mid, BTRIM(normalize(COALESCE(data_category, ''), NFKC)) AS cat
+			  FROM static_data
+			  WHERE NULLIF(BTRIM(match_id), '') IS NOT NULL
+			  GROUP BY 1, 2
+			), r AS (
+			  SELECT mid, MIN(cat) AS cat, regexp_replace(MIN(cat), '\\s*-\\s*ラウンド\\s*[0-9]+$', '') AS prefix
+			  FROM c
+			  WHERE cat ~ '^[^:]+:\\s*.+\\s-\\s*ラウンド\\s*[0-9]+$'
+			  GROUP BY mid
+			  HAVING COUNT(*) = 1
+			)
+			SELECT r.mid AS "matchId", r.cat AS "category"
+			FROM r
+			WHERE EXISTS (SELECT 1 FROM c
+			              WHERE c.mid = r.mid AND c.cat !~ 'ラウンド\\s*[0-9]+'
+			                AND (c.cat = '' OR c.cat = r.prefix OR r.prefix LIKE c.cat || ' - %'))
+			ORDER BY r.mid
+			""")
+	@Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+	List<java.util.Map<String, Object>> findMatchesToUnifyRound();
+
+	/**
+	 * その試合のラウンド無しの行を、ラウンド付きのカテゴリにそろえる（{@link #findMatchesToUnifyRound} の結果で呼ぶ。2026-12-08 追加）。
+	 *
+	 * @return 更新した行数
+	 */
+	@Update("""
+			UPDATE static_data
+			SET data_category = #{category}, update_time = CURRENT_TIMESTAMP
+			WHERE BTRIM(match_id) = #{matchId}
+			  AND BTRIM(normalize(COALESCE(data_category, ''), NFKC)) !~ 'ラウンド\\s*[0-9]+'
+			  AND (BTRIM(normalize(COALESCE(data_category, ''), NFKC)) = ''
+			       OR BTRIM(normalize(COALESCE(data_category, ''), NFKC)) = regexp_replace(#{category}, '\\s*-\\s*ラウンド\\s*[0-9]+$', '')
+			       OR regexp_replace(#{category}, '\\s*-\\s*ラウンド\\s*[0-9]+$', '') LIKE BTRIM(normalize(COALESCE(data_category, ''), NFKC)) || ' - %')
+			""")
+	int unifyRoundCategory(@Param("matchId") String matchId, @Param("category") String category);
 }

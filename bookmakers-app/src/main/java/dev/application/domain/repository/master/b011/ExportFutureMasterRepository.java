@@ -442,4 +442,20 @@ public interface ExportFutureMasterRepository {
 			@Param("matchId") String matchId,
 			@Param("baseTime") String baseTime);
 
+	/**
+	 * 試合予定（mid が一致）のカテゴリにラウンドが無ければ、ラウンド付きにそろえる（B011。2026-12-08 追加）。
+	 * static_data の {@code unifyRoundCategory} と同じ条件（ラウンド無しで、同じ「国: リーグ」か空のときだけ）。
+	 *
+	 * @return 更新した行数
+	 */
+	@Update("""
+			UPDATE future_master
+			SET game_team_category = #{category}, update_time = CURRENT_TIMESTAMP
+			WHERE game_link IS NOT NULL AND substring(game_link from 'mid=([^&]+)') = #{matchId}
+			  AND BTRIM(normalize(COALESCE(game_team_category, ''), NFKC)) !~ 'ラウンド\\s*[0-9]+'
+			  AND (BTRIM(normalize(COALESCE(game_team_category, ''), NFKC)) = ''
+			       OR BTRIM(normalize(COALESCE(game_team_category, ''), NFKC)) = regexp_replace(#{category}, '\\s*-\\s*ラウンド\\s*[0-9]+$', '')
+			       OR regexp_replace(#{category}, '\\s*-\\s*ラウンド\\s*[0-9]+$', '') LIKE BTRIM(normalize(COALESCE(game_team_category, ''), NFKC)) || ' - %')
+			""")
+	int unifyRoundCategoryByMid(@Param("matchId") String matchId, @Param("category") String category);
 }

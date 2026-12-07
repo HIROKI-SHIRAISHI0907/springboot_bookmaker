@@ -179,6 +179,8 @@ public class ExportCsvService {
 		Files.createDirectories(outDir);
 		logInfo(METHOD_NAME, "出力ディレクトリ準備完了 outDir=" + outDir);
 		this.errorReporter.begin();
+		// 2026-12-08: 同じ試合でラウンド無しの行があれば、ラウンド付きのカテゴリにそろえてから CSV を作る
+		unifyRoundCategories();
 		if (localOnly) {
 			logInfo(METHOD_NAME, "localOnly=true のため executeLocalOnly へ移行");
 			executeLocalOnly(outDir);
@@ -1240,6 +1242,44 @@ public class ExportCsvService {
 		}
 		// 2026-12-07: 作られ方（01 自動作成 / 03 欠け値）を入れる（登録・更新のどちらでも。反映済みで何も変えなかった場合は上で return 済み）
 		this.csvDetailManageRepository.updateSourceType(csvId, sourceType);
+	}
+
+	/**
+	 * 同じ試合（match_id）でラウンド付きのカテゴリが 1 種類だけあれば、ラウンド無しの行（static_data・future_master）を
+	 * そのカテゴリにそろえる（2026-12-08 追加）。データカテゴリ統一管理で「形式混在」になる試合を自動で直す。
+	 * 失敗しても CSV の作成は続ける（ログのみ）。
+	 */
+	private void unifyRoundCategories() {
+		final String METHOD_NAME = "unifyRoundCategories";
+		try {
+			List<Map<String, Object>> targets = this.bookCsvDataRepository.findMatchesToUnifyRound();
+			int matches = 0;
+			int rows = 0;
+			int futures = 0;
+			for (Map<String, Object> t : targets == null ? Collections.<Map<String, Object>>emptyList() : targets) {
+				String mid = t.get("matchId") == null ? "" : String.valueOf(t.get("matchId")).trim();
+				String category = t.get("category") == null ? "" : String.valueOf(t.get("category")).trim();
+				if (mid.isEmpty() || category.isEmpty()) {
+					continue;
+				}
+				int n = this.bookCsvDataRepository.unifyRoundCategory(mid, category);
+				int f = 0;
+				try {
+					f = this.futureMasterRepository.unifyRoundCategoryByMid(mid, category);
+				} catch (Exception e) {
+					logWarn(METHOD_NAME, "future_master のカテゴリをそろえられませんでした mid=" + mid + ", e=" + e);
+				}
+				if (n > 0 || f > 0) {
+					matches++;
+					rows += n;
+					futures += f;
+					logInfo(METHOD_NAME, "ラウンドをそろえました mid=" + mid + " → " + category + "（static_data " + n + "行, future_master " + f + "行）");
+				}
+			}
+			logInfo(METHOD_NAME, "ラウンドをそろえた試合=" + matches + "（static_data " + rows + "行, future_master " + futures + "行）");
+		} catch (Exception e) {
+			logError(METHOD_NAME, "ラウンドをそろえる処理に失敗しました（CSV の作成は続けます）", e);
+		}
 	}
 
 	/** source_type の値（2026-12-07 追加。2026-12-08: コード値に変更。02 = 手動作成は BM_M097 が入れる） */
