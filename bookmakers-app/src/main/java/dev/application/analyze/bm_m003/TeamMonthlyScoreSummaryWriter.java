@@ -1,6 +1,5 @@
 package dev.application.analyze.bm_m003;
 
-import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,10 +9,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import dev.application.analyze.bm_m003.TeamMonthlyScoreSummaryStat.TeamYearKey;
 import dev.application.analyze.common.service.AbstractSeasonResolvingWriter;
-import dev.application.analyze.common.service.SeqNumberingService;
 import dev.application.domain.repository.bm.TeamMonthlyScoreSummaryRepository;
 import dev.common.constant.MessageCdConst;
-import dev.common.error.AnalyzeErrorInfo;
 import dev.common.exception.wrap.RootCauseWrapper;
 import dev.common.logger.ManageLoggerComponent;
 
@@ -26,53 +23,22 @@ import dev.common.logger.ManageLoggerComponent;
  * 既存行があれば加算して UPDATE、なければ INSERT する。
  * </p>
  *
- * <h2>トランザクション設計</h2>
+ * <h2>seq（主キー）と保存（2026-12-07 変更）</h2>
  * <ul>
- *   <li>1回の集計結果（全行）を <b>1トランザクション</b> で保存する。
- *       途中で失敗した場合は全件ロールバックされ、「一部だけ加算された」状態が残らない。</li>
- *   <li>1回の集計で扱う行数は「チーム数×2×年数」程度で少ないため、トランザクションが長時間になることはない。</li>
- *   <li>行はキー順（{@link TeamYearKey} の並び）に処理し、同時実行時に行ロックを取る順番を揃えて
- *       デッドロックを起きにくくしている。</li>
- *   <li>以前は「チーム×月」ごとに SELECT+UPDATE を別トランザクションで実行していた。
- *       12か月分をまとめて1回の UPDATE にしたため、DB アクセスは最大 1/12 になった。</li>
+ *   <li>seq は「国|リーグ|チーム|H/A|年」（例: アルジェリア|リーグ 1|CRベルイーズダッド|H|2026）。
+ *       以前の「シーズン-枝番」（seq_counter で採番）はやめた。採番のロック待ちや、シーズンが取れずに保存できない行が無くなる。</li>
+ *   <li>保存は 1 行ずつ「登録または加算」の SQL（INSERT … ON CONFLICT (seq) DO UPDATE）。
+ *       以前の「SELECT してから UPDATE / INSERT」と違い、同時実行でも行が 2 件できたり加算が消えたりしない。</li>
+ *   <li>1回の集計結果（全行）は 1 トランザクション。途中で失敗したら全件ロールバックされる。
+ *       行はキー順に処理する（同時実行時の行ロックの順番を揃える）。</li>
+ *   <li>前提: seq に一意制約があること（aws/teamMonthlyScoreSummary/team_monthly_score_summary_seq_key.sql で既存行の seq も付け替える）。</li>
  * </ul>
  *
- * <h2>シーズンが取得できない試合</h2>
- * <p>
- * 【変更】シーズンの取得は共通の親クラス AbstractSeasonResolvingWriter で行う。取得できない試合は analyze_error_match に
- * 記録してから SeasonNotResolvedException を投げる（何も保存しない）。Stat はこの例外を捕まえてその試合だけスキップする。
- * </p>
- *
- * <h2>懸念点・エラーが起こりそうな箇所</h2>
+ * <h2>懸念点</h2>
  * <ul>
- *   <li><b>同時実行での加算漏れ（lost update）</b>: findByCount → UPDATE の読み取り・書き込みの間に
- *       別の処理が同じ行を更新すると、片方の加算が消える。完全に防ぐには、
- *       行ロック付きの検索（SELECT ... FOR UPDATE）を Mapper に追加して findByCount の代わりに使うこと。</li>
- *   <li><b>初回 INSERT の重複</b>: (country, league, team_name, ha, year) に一意制約がないと、
- *       同時実行で同じキーの行が2件できる。一意制約を付ければ、重複時は DuplicateKeyException で
- *       その回の保存が全件ロールバックされる（重複行はできない。その回の入力を再処理すれば正しく加算される）。
- *       PostgreSQL では制約違反後に同じトランザクションで SQL を続けられないため、捕まえて再試行はしない。</li>
- *   <li><b>同じキーの行が既に複数ある場合</b>: 先頭1件だけを更新する（どれが先頭かは SQL の並び順次第）。</li>
+ *   <li>加算なので、同じ CSV を 2 回取り込むと 2 回分加算される（以前と同じ）。</li>
+ *   <li>国・リーグ・チーム名を後から変えると、別の seq の行になる（以前の「同じキーで検索」と同じ）。</li>
  * </ul>
- *
- * <h2>seq（主キー）の採番</h2>
- * <p>
- * 【変更】INSERT 時に「&lt;シーズン&gt;-&lt;6桁枝番&gt;」（例: 2025-2026-000001）を
- * {@link SeqNumberingService} で採番して設定する。シーズンは SeasonResolverIF
- * （country_league_season_master.season）から取得する。枝番はテーブル×シーズンで 1 から振る。
- * 既存行の UPDATE では seq を変えない。
- * </p>
- * <ul>
- *   <li>Mapper の insertTeamMonthlyScore に seq 列を追加し、seq 列を文字列型にしておくこと。</li>
- *   <li>【変更】シーズンが取得できない新規行（SeasonResolverIF の実装が無い場合を含む）は、analyze_error_match に記録して
- *       その行だけスキップする（以前は例外で1回分の保存が全件ロールバックされていた）。既存行の UPDATE はシーズン不要なので続く。</li>
- * </ul>
- *
- * <p>推奨 DDL（PostgreSQL）:</p>
- * <pre>
- * CREATE UNIQUE INDEX IF NOT EXISTS uq_team_monthly_score_summary
- *   ON team_monthly_score_summary (country, league, team_name, ha, year);
- * </pre>
  */
 @Service
 public class TeamMonthlyScoreSummaryWriter extends AbstractSeasonResolvingWriter {
@@ -87,15 +53,11 @@ public class TeamMonthlyScoreSummaryWriter extends AbstractSeasonResolvingWriter
 	/** BM_STAT_NUMBER */
 	private static final String BM_NUMBER = "BM_M003";
 
-	/** 採番単位のテーブル名 */
-	private static final String TABLE_NAME = "team_monthly_score_summary";
+	/** seq の区切り（2026-12-07 追加） */
+	private static final String SEQ_SEPARATOR = "|";
 
 	@Autowired
 	private TeamMonthlyScoreSummaryRepository teamMonthlyScoreSummaryRepository;
-
-	/** 【追加】seq 採番 */
-	@Autowired
-	private SeqNumberingService seqNumberingService;
 
 	@Autowired
 	private RootCauseWrapper rootCauseWrapper;
@@ -113,6 +75,8 @@ public class TeamMonthlyScoreSummaryWriter extends AbstractSeasonResolvingWriter
 
 	/**
 	 * 集計結果（全行）を1トランザクションで加算保存する。
+	 * <p>2026-12-07 変更: 1 行ずつ「登録または加算」の SQL（{@link TeamMonthlyScoreSummaryRepository#upsertAdd}）を流す。
+	 * seq は「国|リーグ|チーム|H/A|年」（{@link #seqOf}）。採番もシーズンの取得もしない。</p>
 	 *
 	 * @param aggregate キー → 12か月分の加算値（キー順に処理するため、TreeMap など順序付きのマップを渡すこと）
 	 */
@@ -125,101 +89,46 @@ public class TeamMonthlyScoreSummaryWriter extends AbstractSeasonResolvingWriter
 
 		int insertCount = 0;
 		int updateCount = 0;
-		int skipCount = 0;
-		clearSeasonCache();
-		try {
-			for (Map.Entry<TeamYearKey, int[]> entry : aggregate.entrySet()) {
-				try {
-					boolean inserted = addMonthlyGoals(entry.getKey(), entry.getValue());
-					if (inserted) {
-						insertCount++;
-					} else {
-						updateCount++;
-					}
-				} catch (SeasonNotResolvedException e) {
-					// 新規行のシーズンが取れない: DB 書き込みの前なので、この行だけスキップして続ける（analyze_error_match に記録済み）
-					skipCount++;
-				}
+		for (Map.Entry<TeamYearKey, int[]> entry : aggregate.entrySet()) {
+			if (addMonthlyGoals(entry.getKey(), entry.getValue())) {
+				insertCount++;
+			} else {
+				updateCount++;
 			}
-		} finally {
-			clearSeasonCache();
 		}
 
 		this.manageLoggerComponent.debugInfoLog(
 				PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00006I_UPDATE_SUCCESS,
-				BM_NUMBER + " 登録件数: " + insertCount + "件, 更新件数: " + updateCount + "件, シーズン取得不可: "
-						+ skipCount + "件");
+				BM_NUMBER + " 登録件数: " + insertCount + "件, 更新件数: " + updateCount + "件");
 	}
 
 	/**
-	 * 1行分（チーム×H/A×年）の12か月分を加算保存する（呼び出し元のトランザクション内で実行）。
+	 * 1行分（チーム×H/A×年）の12か月分を登録または加算する（呼び出し元のトランザクション内で実行）。
 	 *
 	 * @param key 保存単位のキー
 	 * @param deltas 12か月分の加算値（添字 0 = 1月）
-	 * @return true: INSERT した / false: UPDATE した
+	 * @return true: 登録した / false: 既存の行に加算した
 	 */
 	private boolean addMonthlyGoals(TeamYearKey key, int[] deltas) {
 		validate(deltas);
-
-		TeamMonthlyScoreSummaryEntity current = findCurrent(key);
-		if (current == null) {
-			// 一意制約がある場合、同時実行で先に INSERT されると DuplicateKeyException になる。
-			// PostgreSQL は制約違反の時点でトランザクション全体が中断状態になり、以降の SQL が
-			// 実行できないため、ここでは捕まえずに全件ロールバックさせる（その回の入力を再処理すれば正しく加算される）。
-			insert(key, deltas);
-			return true;
-		}
-		update(key, current, deltas);
-		return false;
-	}
-
-	/** 既存行を取得（なければ null。複数あれば先頭） */
-	private TeamMonthlyScoreSummaryEntity findCurrent(TeamYearKey key) {
-		TeamMonthlyScoreSummaryEntity condition = baseEntity(key);
-		List<TeamMonthlyScoreSummaryEntity> list =
-				this.teamMonthlyScoreSummaryRepository.findByCount(condition);
-		return (list == null || list.isEmpty()) ? null : list.get(0);
-	}
-
-	private void insert(TeamYearKey key, int[] deltas) {
-		final String METHOD_NAME = "insert";
 		TeamMonthlyScoreSummaryEntity saveEntity = baseEntity(key);
+		saveEntity.setSeq(seqOf(key));
 		saveEntity.applyMonths(deltas);
-		// 【追加】seq を「<シーズン>-<枝番>」で採番（同じトランザクション内。INSERT 失敗時は採番もロールバック）
-		// シーズンが取れなければ analyze_error_match に記録して SeasonNotResolvedException（まだ何も書き込んでいない）
-		String season = resolveSeason(key.getCountry(), key.getLeague(),
-				AnalyzeErrorInfo.empty().team(key.getTeam()).detail("ha=" + key.getHa() + ", year=" + key.getYear()));
-		saveEntity.setSeq(this.seqNumberingService.nextSeq(TABLE_NAME, season));
-
-		int result = this.teamMonthlyScoreSummaryRepository.insertTeamMonthlyScore(saveEntity);
-		if (result != 1) {
-			this.rootCauseWrapper.throwUnexpectedRowCount(
-					PROJECT_NAME, CLASS_NAME, METHOD_NAME,
-					MessageCdConst.MCD00007E_INSERT_FAILED,
-					1, result,
-					key.toString());
-		}
+		return this.teamMonthlyScoreSummaryRepository.upsertAdd(saveEntity);
 	}
 
-	private void update(TeamYearKey key, TeamMonthlyScoreSummaryEntity current, int[] deltas) {
-		final String METHOD_NAME = "update";
-		int[] months = current.toMonthArray();
-		for (int i = 0; i < months.length; i++) {
-			months[i] += deltas[i];
-		}
+	/**
+	 * seq（2026-12-07 追加）: 「国|リーグ|チーム|H/A|年」。各項目は前後の空白を除く。
+	 * 同じキーなら必ず同じ値になるので、重複も採番の失敗も起きない。
+	 * 既存行の付け替え（team_monthly_score_summary_seq_key.sql）も同じ作り方。
+	 */
+	static String seqOf(TeamYearKey key) {
+		return String.join(SEQ_SEPARATOR,
+				trim(key.getCountry()), trim(key.getLeague()), trim(key.getTeam()), trim(key.getHa()), trim(key.getYear()));
+	}
 
-		TeamMonthlyScoreSummaryEntity saveEntity = baseEntity(key);
-		saveEntity.setSeq(current.getSeq());
-		saveEntity.applyMonths(months);
-
-		int result = this.teamMonthlyScoreSummaryRepository.update(saveEntity);
-		if (result != 1) {
-			this.rootCauseWrapper.throwUnexpectedRowCount(
-					PROJECT_NAME, CLASS_NAME, METHOD_NAME,
-					MessageCdConst.MCD00008E_UPDATE_FAILED,
-					1, result,
-					String.format("seq=%s, %s", current.getSeq(), key));
-		}
+	private static String trim(String v) {
+		return v == null ? "" : v.trim();
 	}
 
 	private TeamMonthlyScoreSummaryEntity baseEntity(TeamYearKey key) {
