@@ -36,6 +36,7 @@ import dev.common.logger.ManageLoggerComponent;
  * @author shiraishitoshio
  */
 @Component
+// 2026-12-07: 今はどこからも呼んでいない（中断した試合は止まった時間から再開されるため、途中までのデータを消さない）
 public class InterruptedMatchPurgeService {
 
 	/** プロジェクト名 */

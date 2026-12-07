@@ -57,10 +57,6 @@ public class FutureStat implements FutureEntityIF {
 	@Autowired
 	private PostponedRescheduleService postponedRescheduleService;
 
-	/** 途中で止まった試合の日程が出直したら途中までのデータを消す（2026-12-06 追加） */
-	@Autowired
-	private dev.batch.bm_b008.InterruptedMatchPurgeService interruptedMatchPurgeService;
-
 	/** Config */
 	@Autowired
 	private PathConfig config;
@@ -127,8 +123,8 @@ public class FutureStat implements FutureEntityIF {
 		// 日程を変えた試合の延期を delay_postpone から削除する（失敗してもログのみ）
 		this.postponedRescheduleService.removeFromDelayPostpone(rescheduled);
 
-		// 2026-12-06: 途中で止まった試合（雨天中止など）の日程が出直したら、途中までのデータを退避して削除する（失敗してもログのみ）
-		this.interruptedMatchPurgeService.run("B005");
+		// 2026-12-07: 途中で止まった試合のデータ削除（InterruptedMatchPurgeService）は呼ばない。
+		//             中断した試合は止まった時間から再開されるので、途中までのデータも必要なため。
 
 		// 途中で例外が起きなければ全てのファイルを削除する
 		String bucket = config.getS3BucketsFuture(); // バケット名取得

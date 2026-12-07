@@ -133,9 +133,6 @@ public class RealFinDataConvertJsonStat {
 	private FutureMasterRepository futureMasterRepository;
 	@Autowired
 	private MatchDetailBatchRepository matchDetailBatchRepository;
-	/** 途中で止まった試合の日程が出直したら途中までのデータを消す（2026-12-06 追加） */
-	@Autowired
-	private dev.batch.bm_b008.InterruptedMatchPurgeService interruptedMatchPurgeService;
 	@Autowired
 	private ObjectMapper objectMapper;
 	@Autowired
@@ -186,9 +183,8 @@ public class RealFinDataConvertJsonStat {
 		final String rangeStart = startOfDayUtcIso(fromDate);
 		info(METHOD_NAME, "拾い直しの期間（日本時間）: " + fromDate + "〜" + targetDate);
 
-		// 0.2) 2026-12-06: 途中で止まった試合の日程が出直していたら、途中までのデータを先に消す
-		//      （CSV アップロードで予定を入れた場合など。消した試合は下の終了済・試合詳細の対象にもならない。失敗してもログのみ）
-		this.interruptedMatchPurgeService.run("B012");
+		// 0.2) 2026-12-07: 途中で止まった試合のデータ削除（InterruptedMatchPurgeService）は呼ばない。
+		//      中断した試合は止まった時間から再開されるので、途中までのデータも必要なため。
 
 		// 0.5) B016 試合詳細スクレイピングの入力 JSON（失敗しても fin の JSON は作る）
 		//      2026-11-22: 取り直し（2〜7 日前の試合）があるので、前日の予定試合が 0 件でも先に作る
