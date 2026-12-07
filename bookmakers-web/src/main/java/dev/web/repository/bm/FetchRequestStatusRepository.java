@@ -15,6 +15,7 @@ import org.springframework.stereotype.Repository;
  * <ul>
  *   <li>fetch_kind: FINISHED（終了済データ）/ DETAIL（統計詳細データ）</li>
  *   <li>status: QUEUED（依頼中: JSON が S3 に残っている）/ RUNNING（取得中: JSON が読まれた）/ DONE（取得済）/ NG（取れず: 読まれてから時間が経ってもデータが無い）</li>
+ *   <li>update_id: 依頼したもの。A012 = 画面から、B012 = 毎日 0:10 の B012 が自動で（2026-12-08 追加）。状況の更新では変えない</li>
  * </ul>
  * @author shiraishitoshio
  */
@@ -54,6 +55,8 @@ public class FetchRequestStatusRepository {
 		public long requestAgeSec;
 		/** pickup_time からの経過秒（pickup_time が無ければ -1） */
 		public long pickupAgeSec;
+		/** 依頼したもの（update_id。A012 = 画面、B012 = 自動。2026-12-08 追加） */
+		public String requestedBy;
 	}
 
 	/**
@@ -123,7 +126,8 @@ public class FetchRequestStatusRepository {
 				+ " to_char(pickup_time::timestamptz AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI') AS pickup_jst,"
 				+ " to_char(done_time::timestamptz AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI') AS done_jst,"
 				+ " CAST(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP::timestamp - request_time)) AS bigint) AS request_age,"
-				+ " COALESCE(CAST(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP::timestamp - pickup_time)) AS bigint), -1) AS pickup_age"
+				+ " COALESCE(CAST(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP::timestamp - pickup_time)) AS bigint), -1) AS pickup_age,"
+				+ " update_id"
 				+ " FROM fetch_request_status"
 				+ " WHERE match_id IN (:mids)";
 		bmJdbcTemplate.query(sql, new MapSqlParameterSource("mids", matchIds), rs -> {
@@ -138,15 +142,16 @@ public class FetchRequestStatusRepository {
 			r.doneTime = rs.getString("done_jst");
 			r.requestAgeSec = rs.getLong("request_age");
 			r.pickupAgeSec = rs.getLong("pickup_age");
+			r.requestedBy = rs.getString("update_id");
 			out.add(r);
 		});
 		return out;
 	}
 
-	/** JSON が読まれた（S3 から消えた）→ 取得中 */
+	/** JSON が読まれた（S3 から消えた）→ 取得中（update_id は依頼したもののまま。2026-12-08 変更） */
 	public void markRunning(long id) {
 		bmJdbcTemplate.update("UPDATE fetch_request_status SET status = 'RUNNING', pickup_time = CURRENT_TIMESTAMP,"
-				+ " update_id = :user, update_time = CURRENT_TIMESTAMP WHERE id = :id AND status = 'QUEUED'",
+				+ " update_time = CURRENT_TIMESTAMP WHERE id = :id AND status = 'QUEUED'",
 				new MapSqlParameterSource("id", id).addValue("user", USER));
 	}
 
@@ -154,14 +159,14 @@ public class FetchRequestStatusRepository {
 	public void markDone(long id) {
 		bmJdbcTemplate.update("UPDATE fetch_request_status SET status = 'DONE', done_time = CURRENT_TIMESTAMP,"
 				+ " pickup_time = COALESCE(pickup_time, CURRENT_TIMESTAMP),"
-				+ " update_id = :user, update_time = CURRENT_TIMESTAMP WHERE id = :id AND status <> 'DONE'",
+				+ " update_time = CURRENT_TIMESTAMP WHERE id = :id AND status <> 'DONE'",
 				new MapSqlParameterSource("id", id).addValue("user", USER));
 	}
 
 	/** 読まれてから時間が経ってもデータが無い → 取れず */
 	public void markNg(long id) {
 		bmJdbcTemplate.update("UPDATE fetch_request_status SET status = 'NG', done_time = CURRENT_TIMESTAMP,"
-				+ " update_id = :user, update_time = CURRENT_TIMESTAMP WHERE id = :id AND status IN ('QUEUED', 'RUNNING')",
+				+ " update_time = CURRENT_TIMESTAMP WHERE id = :id AND status IN ('QUEUED', 'RUNNING')",
 				new MapSqlParameterSource("id", id).addValue("user", USER));
 	}
 }

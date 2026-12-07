@@ -24,4 +24,7 @@ public class FetchStatusDTO {
 
 	/** 入れた JSON の S3 キー（既に処理待ちの JSON にあって新しく入れなかったものは null） */
 	private String jsonKey;
+
+	/** 依頼したもの（A012 = 画面から、B012 = 毎日 0:10 の B012 が自動で。2026-12-08 追加） */
+	private String requestedBy;
 }

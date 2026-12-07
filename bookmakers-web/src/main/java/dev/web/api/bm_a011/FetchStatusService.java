@@ -136,6 +136,7 @@ public class FetchStatusService {
 			dto.setPickupTime(s.pickupTime);
 			dto.setDoneTime(s.doneTime);
 			dto.setJsonKey(s.jsonKey);
+			dto.setRequestedBy(s.requestedBy);
 			for (IngestedRowDTO r : targets) {
 				if (finished) {
 					r.setFinishedFetch(dto);
