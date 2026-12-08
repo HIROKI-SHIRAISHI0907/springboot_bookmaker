@@ -167,6 +167,7 @@ public class MainStat implements ServiceIF {
 					log.warn("[MainStat] シーズンが引けないため取り込みを保留しました（次の実行で取り直します） key={}, {}", key, ex.getMessage());
 					this.analyzeErrorRecorder.record(ERROR_BM, AnalyzeErrorType.SEASON_NOT_FOUND,
 							ex.getMessage(), errorInfoOfKey(key), null, ex.getCause());
+					continue;
 				} catch (Exception ex) {
 					failed++;
 					log.error("[MainStat] CSV の取り込みに失敗しました（次の実行で取り直します） key={}, e={}", key, ex.toString(), ex);
