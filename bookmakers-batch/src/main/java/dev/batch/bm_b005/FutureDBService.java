@@ -182,23 +182,43 @@ public class FutureDBService {
 	}
 
 	/**
-	 * 途中で止まった試合（中断・中止）の続きが別の日に組まれた予定か（2026-12-08 追加）。
+	 * 同じ mid の予定が既にあるとき、取り込む予定を「別の日の続き」として扱うか（2026-12-08 追加・同日修正）。
+	 * <p>取り込む予定の日時が今より後で、同じ mid の予定がその前後 12 時間に無いことが前提（{@code isNewScheduleForMid}）。そのうえで:</p>
+	 * <ol>
+	 *   <li>途中で止まった試合（delay_postpone の最新が 中断・中止）、または同じ mid の過去の予定が始まっている（start_flg = '1'）
+	 *       → 続きの試合として<b>新しく登録</b>する（true）。途中までの日の予定とデータは残す。
+	 *       delay_postpone に中断が残っていない場合（例: 2026-12-06 山口 vs 熊本。delay_postpone を書けていなかった）も拾える。</li>
+	 *   <li>同じ mid の過去の予定がまだ始まっていない（start_flg = '0'。延期）→ その予定の日時を書き換え、登録はしない（false）。</li>
+	 *   <li>それ以外 → 今まで通り重複として登録しない（false）。</li>
+	 * </ol>
+	 * <p>Flashscore の試合ページ（mid）は試合ごとに別なので、終わった試合の mid が別の日の予定として出直すことは無い。</p>
 	 */
 	private boolean isResumedLater(String mid, FutureEntity entity, Set<String> interruptedMids, String fillChar) {
 		final String METHOD_NAME = "isResumedLater";
-		if (interruptedMids == null || !interruptedMids.contains(mid)) {
-			return false;
-		}
 		try {
 			Integer r = futureRepository.isNewScheduleForMid(mid, entity.getFutureTime());
 			if (r == null || r != 1) {
 				return false;
 			}
-			this.manageLoggerComponent.debugInfoLog(
-					PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
-					"途中で止まった試合の続き（別の日）として登録します: " + fillChar + " (mid=" + mid + " / "
-							+ entity.getFutureTime() + " / " + entity.getHomeTeamName() + " vs " + entity.getAwayTeamName() + ")");
-			return true;
+			boolean interrupted = interruptedMids != null && interruptedMids.contains(mid);
+			if (interrupted || futureRepository.countStartedPastByMid(mid) > 0) {
+				this.manageLoggerComponent.debugInfoLog(
+						PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
+						"途中で止まった試合の続き（別の日）として登録します: " + fillChar + " (mid=" + mid + " / "
+								+ entity.getFutureTime() + " / " + entity.getHomeTeamName() + " vs " + entity.getAwayTeamName()
+								+ (interrupted ? " / delay_postpone: 中断・中止" : " / 過去の予定が開始済み") + ")");
+				return true;
+			}
+			Long seq = futureRepository.findUnstartedPastSeqByMid(mid);
+			if (seq != null) {
+				int n = futureRepository.updateFutureTimeBySeq(seq, entity.getFutureTime());
+				this.manageLoggerComponent.debugInfoLog(
+						PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
+						"始まっていない過去の予定の日時を書き換えました（延期の日程変更）: " + fillChar + " (seq=" + seq + " / mid=" + mid
+								+ " → " + entity.getFutureTime() + " / " + entity.getHomeTeamName() + " vs " + entity.getAwayTeamName()
+								+ " / 更新 " + n + "件)");
+			}
+			return false;
 		} catch (RuntimeException e) {
 			this.manageLoggerComponent.debugErrorLog(
 					PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099E_UNEXPECTED_EXCEPTION, e,

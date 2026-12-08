@@ -132,6 +132,47 @@ public interface FutureMasterRepository {
 	        """)
 	Integer isNewScheduleForMid(@Param("mid") String mid, @Param("futureTime") String futureTime);
 
+	/**
+	 * 同じ mid の予定のうち、開始日時が過ぎていて始まった（start_flg = '1'）もの の件数（2026-12-08 追加）。
+	 * 1 件以上あり、取り込む予定が別の日なら「途中で止まった試合の続き」とみなす（delay_postpone に中断が残っていなくても）。
+	 */
+	@Select("""
+	        SELECT COUNT(*)
+	        FROM future_master
+	        WHERE game_link IS NOT NULL
+	          AND substring(game_link from 'mid=([^&]+)') = #{mid}
+	          AND future_time < now()
+	          AND CAST(start_flg AS text) = '1'
+	        """)
+	int countStartedPastByMid(@Param("mid") String mid);
+
+	/**
+	 * 同じ mid の予定のうち、開始日時が過ぎていてまだ始まっていない（start_flg = '0'）もの の seq（新しい順に 1 件。2026-12-08 追加）。
+	 * 延期になった試合の日程が出直したときに、その予定の日時を書き換えるのに使う。無ければ null。
+	 */
+	@Select("""
+	        SELECT seq
+	        FROM future_master
+	        WHERE game_link IS NOT NULL
+	          AND substring(game_link from 'mid=([^&]+)') = #{mid}
+	          AND future_time < now()
+	          AND CAST(start_flg AS text) = '0'
+	        ORDER BY future_time DESC
+	        LIMIT 1
+	        """)
+	Long findUnstartedPastSeqByMid(@Param("mid") String mid);
+
+	/**
+	 * 予定の開始日時を書き換える（延期の日程変更。2026-12-08 追加）。
+	 */
+	@Update("""
+	        UPDATE future_master
+	        SET future_time = (CAST(NULLIF(BTRIM(CAST(#{futureTime} AS text)), '') AS timestamp) AT TIME ZONE 'Asia/Tokyo'),
+	            update_id = 'B005', update_time = CURRENT_TIMESTAMP
+	        WHERE seq = #{seq}
+	        """)
+	int updateFutureTimeBySeq(@Param("seq") Long seq, @Param("futureTime") String futureTime);
+
 	@Update("""
 			  UPDATE future_master
 			  SET start_flg = #{startFlg}
