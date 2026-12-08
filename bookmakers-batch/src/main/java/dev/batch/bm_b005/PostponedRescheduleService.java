@@ -386,7 +386,7 @@ public class PostponedRescheduleService {
 				JsonNode root = MAPPER.readTree(this.s3Operator.downloadTextUtf8(bucket, o.key()));
 				out.add(new Loaded(o.key(), root, generatedAt(root, o.lastModified())));
 			} catch (Exception e) {
-				log(METHOD_NAME, "delay_postpone の読み込みに失敗（" + o.key() + "）: " + e.getMessage());
+				log(METHOD_NAME, "delay_postpone の読み込みに失敗（" + o.key() + "）: " + dev.batch.bm_b008.PostponedMatchReader.rootCause(e));
 			}
 		}
 		return out;

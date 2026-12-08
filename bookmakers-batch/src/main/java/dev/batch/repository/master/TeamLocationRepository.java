@@ -143,8 +143,9 @@ public interface TeamLocationRepository {
 				    longitude_local     AS longitudeLocal,
 				    local_language_code AS localLanguageCode,
 				    geocode_source      AS geocodeSource,
-				    valid_from          AS validFrom,
-				    valid_to            AS validTo
+				    -- 2026-12-08: 本番の valid_from / valid_to は DATE 型のため、Entity（LocalDateTime）に合わせて timestamp にする
+				    CAST(valid_from AS timestamp) AS validFrom,
+				    CAST(valid_to   AS timestamp) AS validTo
 				FROM team_location_master
 				WHERE
 					geocode_source = 'B014_batch'

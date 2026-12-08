@@ -156,7 +156,7 @@ public class PostponedMatchReader {
 				JsonNode root = MAPPER.readTree(s3Operator.downloadTextUtf8(bucket, o.key()));
 				loaded.add(new LoadedFile(o.key(), root, generatedAt(root, o.lastModified())));
 			} catch (Exception e) {
-				log(METHOD_NAME, "延期情報の読み込みに失敗（s3://" + bucket + "/" + o.key() + "）: " + e.getMessage());
+				log(METHOD_NAME, "延期情報の読み込みに失敗（s3://" + bucket + "/" + o.key() + "）: " + rootCause(e));
 			}
 		}
 		loaded.sort(Comparator.comparing((LoadedFile f) -> f.generatedAt).thenComparing(f -> f.key));
@@ -291,5 +291,14 @@ public class PostponedMatchReader {
 	private void log(String methodName, String message) {
 		this.manageLoggerComponent.debugInfoLog(
 				PROJECT_NAME, CLASS_NAME, methodName, MessageCdConst.MCD00099I_LOG, message);
+	}
+
+	/** 例外の一番元の原因（2026-12-08 追加。「S3 text download failed」だけでは権限か・ファイルが無いのか分からないため） */
+	public static String rootCause(Throwable e) {
+		Throwable t = e;
+		while (t.getCause() != null && t.getCause() != t) {
+			t = t.getCause();
+		}
+		return t == e ? String.valueOf(e.getMessage()) : e.getMessage() + " / 原因: " + t.getClass().getSimpleName() + ": " + t.getMessage();
 	}
 }
