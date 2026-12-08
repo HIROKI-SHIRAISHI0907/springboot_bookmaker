@@ -151,6 +151,7 @@ public class MainStat implements ServiceIF {
 			// ただし最初から SYSTEMIC_FAIL_LIMIT 本続けて失敗したら、設定ミスなど全体の問題とみなして止める。
 			int failed = 0;
 			int okCount = 0;
+			int seasonPending = 0;
 			for (String key : keys) {
 				process++;
 				int statResult;
@@ -159,6 +160,13 @@ public class MainStat implements ServiceIF {
 					okCount++;
 					// 前に失敗していた CSV が取り込めたら、未反映データ参照の行を自動解決
 					this.analyzeErrorRecorder.resolve(ERROR_BM, errorInfoOfKey(key));
+				} catch (dev.application.analyze.common.service.StatSeasonUnresolvedException ex) {
+					// 2026-12-09: シーズンが引けない → 未反映のまま残して次へ（マスタを直せば次回取り込まれる）。
+					//   設定ミスではなくマスタの問題なので、続けて失敗しても止めない（failed に数えない）
+					seasonPending++;
+					log.warn("[MainStat] シーズンが引けないため取り込みを保留しました（次の実行で取り直します） key={}, {}", key, ex.getMessage());
+					this.analyzeErrorRecorder.record(ERROR_BM, AnalyzeErrorType.SEASON_NOT_FOUND,
+							ex.getMessage(), errorInfoOfKey(key), null, ex.getCause());
 				} catch (Exception ex) {
 					failed++;
 					log.error("[MainStat] CSV の取り込みに失敗しました（次の実行で取り直します） key={}, e={}", key, ex.toString(), ex);
@@ -190,7 +198,7 @@ public class MainStat implements ServiceIF {
 				reconcileErrors();
 			}
 
-			log.info("[MainStat] 終了 対象={}, 成功={}, 失敗={}", keys.size(), okCount, failed);
+			log.info("[MainStat] 終了 対象={}, 成功={}, 失敗={}, シーズン待ちで保留={}", keys.size(), okCount, failed, seasonPending);
 			return failed == 0 ? BatchResultConst.BATCH_OK : BatchResultConst.BATCH_ERR;
 
 		} catch (Exception e) {

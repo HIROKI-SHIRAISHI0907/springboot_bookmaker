@@ -173,4 +173,32 @@ public interface CountryLeagueSeasonMasterRepository {
 	List<String> findSeasonYear(@Param("country") String country,
 			@Param("league") String league);
 
+	/**
+	 * 表記ゆれ（半角「･」と全角「・」など）を NFKC でそろえて、マスタに登録されているリーグ名を返す（2026-12-08 追加）。
+	 * 完全一致でシーズンが引けないときの救済（CountryLeagueSeasonResolver）。無ければ null。
+	 */
+	@Select("""
+			    SELECT league
+			    FROM country_league_season_master
+			    WHERE BTRIM(normalize(country, NFKC)) = BTRIM(normalize(#{country}, NFKC))
+			      AND BTRIM(normalize(league, NFKC)) = BTRIM(normalize(#{league}, NFKC))
+			      AND del_flg = '0'
+			    ORDER BY season_year DESC NULLS LAST
+			    LIMIT 1
+			""")
+	String findLeagueNameLoose(@Param("country") String country, @Param("league") String league);
+
+	/**
+	 * {@link #findLeagueNameLoose} と同じ。国の表記もマスタの表記で返す（2026-12-08 追加）。
+	 */
+	@Select("""
+			    SELECT country
+			    FROM country_league_season_master
+			    WHERE BTRIM(normalize(country, NFKC)) = BTRIM(normalize(#{country}, NFKC))
+			      AND BTRIM(normalize(league, NFKC)) = BTRIM(normalize(#{league}, NFKC))
+			      AND del_flg = '0'
+			    ORDER BY season_year DESC NULLS LAST
+			    LIMIT 1
+			""")
+	String findCountryNameLoose(@Param("country") String country, @Param("league") String league);
 }

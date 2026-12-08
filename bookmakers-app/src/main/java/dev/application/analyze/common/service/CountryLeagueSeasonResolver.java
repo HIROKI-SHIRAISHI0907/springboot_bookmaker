@@ -68,6 +68,10 @@ public class CountryLeagueSeasonResolver implements SeasonResolverIF {
 	@Autowired
 	private CountryLeagueSeasonMasterBatchRepository countryLeagueSeasonMasterBatchRepository;
 
+	/** 2026-12-08: 旧リーグ名（league_name_alias）を今の名前に読み替える */
+	@Autowired(required = false)
+	private LeagueNameAliasResolver leagueNameAliasResolver;
+
 	/**
 	 * {@inheritDoc}
 	 */
@@ -77,6 +81,31 @@ public class CountryLeagueSeasonResolver implements SeasonResolverIF {
 			throw new IllegalStateException("country/league が空です: country=" + country + ", league=" + league);
 		}
 
+		// 2026-12-08: 統計CSVを作った後でリーグ名が変わった場合、旧名（別名）を今の名前に読み替える
+		String current = this.leagueNameAliasResolver == null ? league
+				: this.leagueNameAliasResolver.applyLeague(country, league);
+		String season = resolveExact(country, current);
+		if (isBlank(season)) {
+			// 2026-12-08: 表記ゆれ（半角「･」と全角「・」など）をそろえて、マスタの表記で引き直す
+			String looseCountry = this.countryLeagueSeasonMasterRepository.findCountryNameLoose(country, current);
+			String looseLeague = this.countryLeagueSeasonMasterRepository.findLeagueNameLoose(country, current);
+			if (!isBlank(looseCountry) && !isBlank(looseLeague)
+					&& !(looseCountry.equals(country) && looseLeague.equals(current))) {
+				season = resolveExact(looseCountry, looseLeague);
+			}
+		}
+		if (isBlank(season)) {
+			throw new IllegalStateException(
+					"country_league_season_master にシーズンがありません: country=" + country + ", league=" + league
+							+ (current.equals(league) ? "" : "（今の名前: " + current + "）"));
+		}
+		return season.trim();
+	}
+
+	/**
+	 * 国・リーグの名前がマスタと完全一致するときのシーズン（無ければ null）。
+	 */
+	private String resolveExact(String country, String league) {
 		// 試合日があれば試合日で決める（2026-11-26）
 		String byMatchDate = resolveByMatchDate(country, league, MatchDateContext.get());
 		if (!isBlank(byMatchDate)) {
@@ -90,11 +119,7 @@ public class CountryLeagueSeasonResolver implements SeasonResolverIF {
 		if (isBlank(season)) {
 			season = this.countryLeagueSeasonMasterRepository.findLatestSeasonYear(country, league);
 		}
-		if (isBlank(season)) {
-			throw new IllegalStateException(
-					"country_league_season_master にシーズンがありません: country=" + country + ", league=" + league);
-		}
-		return season.trim();
+		return isBlank(season) ? null : season;
 	}
 
 	/**

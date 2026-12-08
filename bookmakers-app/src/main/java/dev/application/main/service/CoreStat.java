@@ -188,6 +188,85 @@ public class CoreStat implements StatIF {
 		return steps;
 	}
 
+	/** 2026-12-09: 取り込む前にシーズンが引けるかを確かめる */
+	@Autowired(required = false)
+	private dev.application.analyze.interf.SeasonResolverIF seasonResolver;
+
+	/**
+	 * 統計に渡す国・リーグのシーズンが引けるかを確かめる（2026-12-09 追加）。
+	 * 引けなければ {@link dev.application.analyze.common.service.StatSeasonUnresolvedException} を投げる。
+	 * カテゴリの形が違う（国・リーグに分けられない）ものは各 Stat に任せる（今まで通り）。
+	 */
+	private void ensureSeasonsResolvable(Map<String, Map<String, List<BookDataEntity>>> stat) {
+		if (this.seasonResolver == null || stat == null) {
+			return;
+		}
+		for (String key : stat.keySet()) {
+			String[] sp = key == null ? null : dev.common.util.CountryLeagueParser.parse(key);
+			if (sp == null || sp.length < 2 || sp[0] == null || sp[1] == null
+					|| sp[0].isBlank() || sp[1].isBlank()) {
+				continue;
+			}
+			String country = sp[0].trim();
+			String league = sp[1].trim();
+			try {
+				String season = this.seasonResolver.resolveSeason(country, league);
+				if (season == null || season.isBlank()) {
+					throw new dev.application.analyze.common.service.StatSeasonUnresolvedException(key, country, league, null);
+				}
+			} catch (dev.application.analyze.common.service.StatSeasonUnresolvedException e) {
+				throw e;
+			} catch (RuntimeException e) {
+				throw new dev.application.analyze.common.service.StatSeasonUnresolvedException(key, country, league, e);
+			}
+		}
+	}
+
+	/** 2026-12-08: 旧リーグ名（league_name_alias）を今の名前に読み替える */
+	@Autowired(required = false)
+	private dev.application.analyze.common.service.LeagueNameAliasResolver leagueNameAliasResolver;
+
+	/**
+	 * 統計に渡すデータの「国: リーグ」を、別名（旧名）なら今の名前に読み替える（2026-12-08 追加）。
+	 * <p>外側のキー（カテゴリ。各 Stat はここから国・リーグを取る）を読み替える。
+	 * 行の gameTeamCategory（csv_detail_manage の照合用）は変えない。
+	 * 別名に当たる行が無ければ元の Map をそのまま返す。</p>
+	 */
+	private Map<String, Map<String, List<BookDataEntity>>> applyLeagueAlias(
+			Map<String, Map<String, List<BookDataEntity>>> stat) {
+		final String METHOD_NAME = "applyLeagueAlias";
+		if (this.leagueNameAliasResolver == null || stat == null || stat.isEmpty()) {
+			return stat;
+		}
+		try {
+			boolean changed = false;
+			Map<String, Map<String, List<BookDataEntity>>> out = new LinkedHashMap<>();
+			for (Map.Entry<String, Map<String, List<BookDataEntity>>> e : stat.entrySet()) {
+				String key = e.getKey();
+				String newKey = key == null ? null : this.leagueNameAliasResolver.apply(key);
+				if (newKey != null && !newKey.equals(key)) {
+					changed = true;
+					this.loggerComponent.debugInfoLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME,
+							MessageCdConst.MCD00099I_LOG, "リーグ名を今の名前に読み替えます: " + key + " → " + newKey);
+				}
+				Map<String, List<BookDataEntity>> inner = e.getValue();
+				Map<String, List<BookDataEntity>> cur = out.get(newKey);
+				if (cur == null) {
+					out.put(newKey, inner);
+				} else if (inner != null) {
+					Map<String, List<BookDataEntity>> merged = new LinkedHashMap<>(cur);
+					merged.putAll(inner);
+					out.put(newKey, merged);
+				}
+			}
+			return changed ? out : stat;
+		} catch (RuntimeException ex) {
+			this.loggerComponent.debugWarnLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
+					"リーグ名の読み替えに失敗したため、CSV のままの名前で集計します: " + ex);
+			return stat;
+		}
+	}
+
 	@Override
 	public int execute(Map<String, Map<String, List<BookDataEntity>>> stat, boolean manualFlg) throws Exception {
 		final String METHOD_NAME = "execute";
@@ -215,11 +294,21 @@ public class CoreStat implements StatIF {
 				return 0;
 			}
 
+			// 2026-12-08: CSV を作った後でリーグ名が変わった場合、旧名を今の名前に読み替えて集計する
+			//（csv_detail_manage の照合・更新は CSV のままの名前で行う）
+			final Map<String, Map<String, List<BookDataEntity>>> statForCalc = applyLeagueAlias(stat);
+			// 2026-12-09: シーズンが引けない国・リーグがあれば、どの Stat も動かさず未反映のまま残す（例外で MainStat に返す）。
+			//   以前は各 Stat がシーズンを引けずに飛ばしたうえで反映済み（check_fin_flg = '1'）になり、
+			//   マスタを直しても手で check_fin_flg を戻さないと取り込まれなかった（2026-12-08 ブラジル セリエ A・チュニジア）。
+			//   手動データ（BM_M097）は今まで通り（各 Stat で判定）。
+			if (!manualFlg) {
+				ensureSeasonsResolvable(statForCalc);
+			}
 			for (StatStep step : statSteps()) {
 				if (manualFlg && !step.manualTarget) {
 					continue;
 				}
-				runStatWithRetry(step.name, () -> step.stat.calcStat(stat));
+				runStatWithRetry(step.name, () -> step.stat.calcStat(statForCalc));
 			}
 
 			// CSV は反映済みに更新、手動はダミーの CSV ID で反映済みを登録
