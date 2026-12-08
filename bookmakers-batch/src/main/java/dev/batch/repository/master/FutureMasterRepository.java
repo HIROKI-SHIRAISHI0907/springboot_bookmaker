@@ -114,6 +114,24 @@ public interface FutureMasterRepository {
 	        """)
 	int findCountByMid(@Param("mid") String mid);
 
+	/**
+	 * 同じ mid の試合の「別の日の続き」として登録してよいか（2026-12-08 追加）。
+	 * 取り込む予定の日時が今より後で、同じ mid の予定がその前後 12 時間に無ければ 1。
+	 * （中断・中止した試合が別の日に再開されるとき、Flashscore では同じ試合ページ（同じ mid）のまま日時だけ変わる）
+	 */
+	@Select("""
+	        SELECT CASE WHEN t.ts > now()
+	                     AND NOT EXISTS (
+	                         SELECT 1 FROM future_master f
+	                         WHERE f.game_link IS NOT NULL
+	                           AND substring(f.game_link from 'mid=([^&]+)') = #{mid}
+	                           AND f.future_time BETWEEN t.ts - INTERVAL '12 hours' AND t.ts + INTERVAL '12 hours')
+	                    THEN 1 ELSE 0 END
+	        FROM (SELECT (CAST(NULLIF(BTRIM(CAST(#{futureTime} AS text)), '') AS timestamp) AT TIME ZONE 'Asia/Tokyo') AS ts) t
+	        WHERE t.ts IS NOT NULL
+	        """)
+	Integer isNewScheduleForMid(@Param("mid") String mid, @Param("futureTime") String futureTime);
+
 	@Update("""
 			  UPDATE future_master
 			  SET start_flg = #{startFlg}

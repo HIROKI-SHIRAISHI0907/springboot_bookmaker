@@ -84,6 +84,8 @@ public class FutureStat implements FutureEntityIF {
 		// 延期中の試合（読めなければ空 = 日程変更しない）
 		List<PostponedRescheduleService.PostponedEntry> postponed = this.postponedRescheduleService.loadPostponed();
 		List<PostponedRescheduleService.Rescheduled> rescheduled = new ArrayList<>();
+		// 2026-12-08: 途中で止まった試合（中断・中止）。続きが別の日に組まれていれば新しく登録する
+		java.util.Set<String> interruptedMids = this.postponedRescheduleService.loadInterruptedMids();
 
 		List<String> insertPath = new ArrayList<String>();
 		// 今後の対戦カードを登録する
@@ -99,7 +101,7 @@ public class FutureStat implements FutureEntityIF {
 			}
 			try {
 				List<FutureEntity> insertEntities = this.futureDBService.selectInBatch(
-						map.getValue(), fillChar, postponed, rescheduled);
+						map.getValue(), fillChar, postponed, rescheduled, interruptedMids);
 				this.futureDBService.insertInBatchOrThrow(insertEntities);
 				insertPath.add(filePath);
 			} catch (Exception e) {

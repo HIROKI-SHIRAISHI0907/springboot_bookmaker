@@ -91,6 +91,21 @@ public class FutureDBService {
 	public List<FutureEntity> selectInBatch(List<FutureEntity> chkEntities, String fillChar,
 			List<PostponedRescheduleService.PostponedEntry> postponed,
 			List<PostponedRescheduleService.Rescheduled> rescheduled) {
+		return selectInBatch(chkEntities, fillChar, postponed, rescheduled, null);
+	}
+
+	/**
+	 * チェックメソッド（2026-12-08: 途中で止まった試合の続きの登録を追加）
+	 * <p>同じ mid の予定が既にあっても、その試合が途中で止まった（delay_postpone の最新の状態が 中断・中止）試合で、
+	 * 取り込む予定が別の日（今より後で、同じ mid の予定の前後 12 時間に無い）なら、続きの試合として新しく登録する。
+	 * 途中までの日の予定（とそのデータ）はそのまま残る。</p>
+	 *
+	 * @param interruptedMids 途中で止まった試合の mid（{@link PostponedRescheduleService#loadInterruptedMids()}。null なら見ない）
+	 */
+	public List<FutureEntity> selectInBatch(List<FutureEntity> chkEntities, String fillChar,
+			List<PostponedRescheduleService.PostponedEntry> postponed,
+			List<PostponedRescheduleService.Rescheduled> rescheduled,
+			Set<String> interruptedMids) {
 		final String METHOD_NAME = "selectInBatch";
 		List<FutureEntity> entities = new ArrayList<>();
 		Set<String> seenMidsInBatch = new HashSet<>();
@@ -144,7 +159,10 @@ public class FutureDBService {
 			if (mid != null && !mid.isBlank()) {
 				// DB上に同じmidの試合が既に存在するかどうか（最優先の重複判定）
 				if (futureRepository.findCountByMid(mid) > 0) {
-					continue;
+					// 2026-12-08: 途中で止まった試合の続き（別の日）は新しく登録する
+					if (!isResumedLater(mid, entity, interruptedMids, fillChar)) {
+						continue;
+					}
 				}
 			} else {
 				// mid が取得できない場合のみ、従来通りチーム名の重複で判定
@@ -161,6 +179,32 @@ public class FutureDBService {
 					"シーズン期間外のため登録しなかった試合: " + outOfSeason + "件 " + fillChar);
 		}
 		return entities;
+	}
+
+	/**
+	 * 途中で止まった試合（中断・中止）の続きが別の日に組まれた予定か（2026-12-08 追加）。
+	 */
+	private boolean isResumedLater(String mid, FutureEntity entity, Set<String> interruptedMids, String fillChar) {
+		final String METHOD_NAME = "isResumedLater";
+		if (interruptedMids == null || !interruptedMids.contains(mid)) {
+			return false;
+		}
+		try {
+			Integer r = futureRepository.isNewScheduleForMid(mid, entity.getFutureTime());
+			if (r == null || r != 1) {
+				return false;
+			}
+			this.manageLoggerComponent.debugInfoLog(
+					PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
+					"途中で止まった試合の続き（別の日）として登録します: " + fillChar + " (mid=" + mid + " / "
+							+ entity.getFutureTime() + " / " + entity.getHomeTeamName() + " vs " + entity.getAwayTeamName() + ")");
+			return true;
+		} catch (RuntimeException e) {
+			this.manageLoggerComponent.debugErrorLog(
+					PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099E_UNEXPECTED_EXCEPTION, e,
+					"続きの試合の判定に失敗（登録しない）: mid=" + mid);
+			return false;
+		}
 	}
 
 	/**

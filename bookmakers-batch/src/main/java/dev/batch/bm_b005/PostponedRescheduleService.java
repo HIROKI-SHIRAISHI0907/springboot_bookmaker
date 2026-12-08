@@ -169,6 +169,31 @@ public class PostponedRescheduleService {
 	 * 読めなければ空（ログのみ）。
 	 */
 	public List<PostponedEntry> loadPostponed() {
+		return loadByStatuses(Set.of(POSTPONED), "延期中の試合");
+	}
+
+	/**
+	 * 途中で止まった試合（今日から LOOKBACK_DAYS 日前までの delay_postpone で、最新の状態が 中断・中止 のもの）の mid
+	 * （2026-12-08 追加）。同じ試合の続きが別の日に組まれたとき、その予定を新しく登録するのに使う（{@link FutureDBService}）。
+	 * 読めなければ空（ログのみ）。
+	 */
+	public Set<String> loadInterruptedMids() {
+		Set<String> mids = new java.util.HashSet<>();
+		for (PostponedEntry e : loadByStatuses(INTERRUPTED_STATUSES, "途中で止まった試合（中断・中止）")) {
+			if (e.mid != null && !e.mid.isBlank()) {
+				mids.add(e.mid.trim());
+			}
+		}
+		return mids;
+	}
+
+	/** 途中で止まった試合の status_type（2026-12-08 追加） */
+	static final Set<String> INTERRUPTED_STATUSES = Set.of("中断", "中止");
+
+	/**
+	 * 最新の状態が statuses のどれかの試合（今日から LOOKBACK_DAYS 日前までの delay_postpone）。
+	 */
+	private List<PostponedEntry> loadByStatuses(Set<String> statuses, String label) {
 		final String METHOD_NAME = "loadPostponed";
 		List<PostponedEntry> out = new ArrayList<>();
 		String bucket;
@@ -202,7 +227,7 @@ public class PostponedRescheduleService {
 		}
 		for (Map.Entry<String, JsonNode> e : latest.entrySet()) {
 			JsonNode n = e.getValue();
-			if (!POSTPONED.equals(text(n, "status_type"))) {
+			if (!statuses.contains(text(n, "status_type"))) {
 				continue;
 			}
 			PostponedEntry p = new PostponedEntry();
@@ -226,7 +251,7 @@ public class PostponedRescheduleService {
 			}
 			out.add(p);
 		}
-		log(METHOD_NAME, "延期中の試合: " + out.size() + "件（読んだファイル: " + files.size() + "件）");
+		log(METHOD_NAME, label + ": " + out.size() + "件（読んだファイル: " + files.size() + "件）");
 		return out;
 	}
 

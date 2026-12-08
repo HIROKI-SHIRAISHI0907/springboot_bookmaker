@@ -149,6 +149,19 @@ public class RealFinDataConvertJsonStat {
 	@Autowired
 	private ManageLoggerComponent manageLoggerComponent;
 
+	/** 2026-12-08: delay_postpone から試合の最後の状態を読む（未来データの取り直しの依頼に使う） */
+	@Autowired
+	private dev.batch.bm_b008.PostponedMatchReader postponedMatchReader;
+
+	/** 未来データの取り直しの依頼ファイル（未来データのバケット。日付ごと。2026-12-08 追加） */
+	static final String FUTURE_RESCRAPE_PREFIX = "trigger/future_rescrape_";
+
+	/** 取り直しを依頼する状態（途中で止まった・日程が変わる試合） */
+	private static final java.util.Set<String> RESCRAPE_STATUSES = java.util.Set.of("中断", "中止", "延期");
+
+	/** 古い依頼ファイルを消すまでの日数 */
+	private static final int FUTURE_RESCRAPE_KEEP_DAYS = 7;
+
 	/**
 	 * 前日分の「終了済が無い試合」を JSON にして S3 へアップロードする。
 	 * 既に fin/b008_fin_getting_data_*.json に出力済みの matchKey は除外する。
@@ -197,6 +210,15 @@ public class RealFinDataConvertJsonStat {
 		} catch (Exception e) {
 			this.manageLoggerComponent.debugErrorLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME,
 					MessageCdConst.MCD00099I_LOG, e, "B016 の入力 JSON の作成に失敗しました（fin の JSON は続けて作ります）: " + e.getMessage());
+		}
+
+		// 0.6) 2026-12-08: 前日に途中で止まった試合（中断・中止・延期）があれば、未来データの取り直しを依頼する
+		//      （続きの試合の日程を取り込むため。失敗しても fin の JSON は作る）
+		try {
+			requestFutureRescrape();
+		} catch (Exception e) {
+			this.manageLoggerComponent.debugErrorLog(PROJECT_NAME, CLASS_NAME, METHOD_NAME,
+					MessageCdConst.MCD00099I_LOG, e, "未来データの取り直しの依頼に失敗しました（fin の JSON は続けて作ります）: " + e.getMessage());
 		}
 
 		// 0) 前日〜その RETRY_LATE_DAYS 日前に予定されていた試合（future_master）
@@ -437,6 +459,76 @@ public class RealFinDataConvertJsonStat {
 			return SITE + u;
 		}
 		return u;
+	}
+
+	/**
+	 * 前日〜今日の delay_postpone で、最後の状態が 中断・中止・延期 の試合があれば、
+	 * 未来データのバケットに trigger/future_rescrape_＜今日＞.json を置く（2026-12-08 追加）。
+	 * <p>起動 Lambda（ecs-precheck-runner-batch の BM_JOB=B005R。毎日 0:40）が今日の日付のファイルを見つけたら、
+	 * 未来データのスクレイピング（future-batch・RUN_MODE=WEEK）を起動する。取り込み（B005）では、
+	 * 途中で止まった試合の続きが別の日に組まれていれば新しい予定として登録する（FutureDBService）。</p>
+	 * <ul>
+	 *   <li>ファイル名に日付が入るので、同じ日に何度置いても起動は 1 日 1 回（Lambda も 1 日 1 回）。</li>
+	 *   <li>{@value #FUTURE_RESCRAPE_KEEP_DAYS} 日より前の依頼ファイルは消す。</li>
+	 * </ul>
+	 */
+	private void requestFutureRescrape() throws Exception {
+		final String METHOD_NAME = "requestFutureRescrape";
+		LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Tokyo"));
+		Map<String, dev.batch.bm_b008.PostponedMatchReader.PostponedMatch> statuses =
+				this.postponedMatchReader.loadLatestStatuses(today);
+		List<Map<String, Object>> matches = new ArrayList<>();
+		for (dev.batch.bm_b008.PostponedMatchReader.PostponedMatch m : statuses.values()) {
+			if (m == null || m.status == null || !RESCRAPE_STATUSES.contains(m.status.trim())) {
+				continue;
+			}
+			Map<String, Object> row = new LinkedHashMap<>();
+			row.put("status", m.status);
+			row.put("mid", m.mid);
+			row.put("home", m.home);
+			row.put("away", m.away);
+			row.put("start", m.start);
+			row.put("detected_at", m.detectedAt);
+			matches.add(row);
+		}
+		final String bucket = pathConfig.getS3BucketsFuture();
+		cleanupOldRescrapeTriggers(bucket, today);
+		if (matches.isEmpty()) {
+			info(METHOD_NAME, "途中で止まった試合は無いため、未来データの取り直しは依頼しません");
+			return;
+		}
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("date", today.toString());
+		body.put("reason", "途中で止まった試合（中断・中止・延期）の続きの日程を取り込むため");
+		body.put("run_mode", "WEEK");
+		body.put("matches", matches);
+		String key = FUTURE_RESCRAPE_PREFIX + today + ".json";
+		s3Operator.putJson(bucket, key, objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(body));
+		info(METHOD_NAME, "未来データの取り直しを依頼しました: s3://" + bucket + "/" + key + " 試合数=" + matches.size());
+	}
+
+	/** {@value #FUTURE_RESCRAPE_KEEP_DAYS} 日より前の依頼ファイルを消す（失敗してもログのみ） */
+	private void cleanupOldRescrapeTriggers(String bucket, LocalDate today) {
+		final String METHOD_NAME = "cleanupOldRescrapeTriggers";
+		try {
+			List<String> old = new ArrayList<>();
+			for (String key : s3Operator.listKeys(bucket, FUTURE_RESCRAPE_PREFIX)) {
+				String d = key.substring(FUTURE_RESCRAPE_PREFIX.length()).replace(".json", "");
+				try {
+					if (LocalDate.parse(d).isBefore(today.minusDays(FUTURE_RESCRAPE_KEEP_DAYS))) {
+						old.add(key);
+					}
+				} catch (RuntimeException ignore) {
+					// 日付でない名前は触らない
+				}
+			}
+			if (!old.isEmpty()) {
+				s3Operator.deleteObjects(bucket, old);
+				info(METHOD_NAME, "古い取り直しの依頼ファイルを削除: " + old.size() + "件");
+			}
+		} catch (RuntimeException e) {
+			info(METHOD_NAME, "古い取り直しの依頼ファイルの削除に失敗（続けます）: " + e.getMessage());
+		}
 	}
 
 	private void info(String method, String message) {
