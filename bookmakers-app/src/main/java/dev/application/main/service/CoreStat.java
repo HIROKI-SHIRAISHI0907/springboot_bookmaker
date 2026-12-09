@@ -188,6 +188,38 @@ public class CoreStat implements StatIF {
 		return steps;
 	}
 
+	/** 2026-12-09: 登録できた試合の古い未対応エラーを対応済みにする */
+	@Autowired(required = false)
+	private dev.application.analyze.common.error.AnalyzeErrorRecorder analyzeErrorRecorder;
+
+	/**
+	 * 最後まで登録できた試合の、各 BM の古い未対応エラーを対応済みにする（2026-12-09 追加。失敗しても続ける）。
+	 */
+	private void resolveStaleErrors(Map<String, Map<String, List<BookDataEntity>>> stat, java.sql.Timestamp before) {
+		if (this.analyzeErrorRecorder == null || stat == null) {
+			return;
+		}
+		for (Map.Entry<String, Map<String, List<BookDataEntity>>> outer : stat.entrySet()) {
+			if (outer.getKey() == null || outer.getValue() == null) {
+				continue;
+			}
+			for (List<BookDataEntity> rows : outer.getValue().values()) {
+				if (rows == null || rows.isEmpty() || rows.get(0) == null) {
+					continue;
+				}
+				BookDataEntity r = rows.get(0);
+				String[] sp = dev.common.util.CountryLeagueParser.parse(outer.getKey());
+				if (sp == null || sp.length < 2 || sp[0] == null || sp[1] == null) {
+					continue;
+				}
+				this.analyzeErrorRecorder.resolveStale(
+						dev.common.error.AnalyzeErrorInfo.match(outer.getKey(), r.getHomeTeamName(), r.getAwayTeamName())
+								.countryLeague(sp[0].trim(), sp[1].trim()),
+						before);
+			}
+		}
+	}
+
 	/** 2026-12-09: 取り込む前にシーズンが引けるかを確かめる */
 	@Autowired(required = false)
 	private dev.application.analyze.interf.SeasonResolverIF seasonResolver;
@@ -278,6 +310,8 @@ public class CoreStat implements StatIF {
 
 		// 2026-11-26: 統計の各 Writer のシーズンを、今日ではなく試合日（record_time）で決める
 		MatchDateContext.set(earliestRecordDate(stat));
+		// 2026-12-09: この取り込みより前に起きたエラーだけを、登録できたら対応済みにする（今回起きたエラーは残す）
+		final java.sql.Timestamp runStart = new java.sql.Timestamp(System.currentTimeMillis() - 1000L);
 
 		try {
 			// CSV: 未完了の試合だけ / 手動: まだ記録の無い試合だけ（反映済みなら空）
@@ -310,6 +344,8 @@ public class CoreStat implements StatIF {
 				}
 				runStatWithRetry(step.name, () -> step.stat.calcStat(statForCalc));
 			}
+			// 2026-12-09: 最後まで登録できた試合の、各 BM の古い未対応エラー（例: 前に「シーズン取得でエラー」）を対応済みにする
+			resolveStaleErrors(statForCalc, runStart);
 
 			// CSV は反映済みに更新、手動はダミーの CSV ID で反映済みを登録
 			for (CsvDetailEntityOutputDTO dto : dtoList) {

@@ -119,6 +119,55 @@ public class AnalyzeErrorRecorder {
 	 * @param bmNumber BM 番号
 	 * @param info 試合の情報（国・リーグ・ホーム・アウェー）
 	 */
+	/**
+	 * 統計を最後まで登録できた試合の、各 BM の古い未対応エラーを対応済みにする（2026-12-09 追加。例外は投げない）。
+	 *
+	 * @param info 試合の情報
+	 * @param before この時刻より前に最後に起きたエラーだけ
+	 */
+	public void resolveStale(AnalyzeErrorInfo info, java.sql.Timestamp before) {
+		final String METHOD_NAME = "resolveStale";
+		if (info == null || before == null) {
+			return;
+		}
+		try {
+			int n = this.analyzeErrorWriter.resolveStale(info.getCountry(), info.getLeague(),
+					info.getHomeTeamName(), info.getAwayTeamName(), before);
+			if (n > 0) {
+				this.manageLoggerComponent.debugInfoLog(
+						PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
+						"統計を登録できたため古い未対応エラーを対応済みにしました: " + n + "件 (" + info + ")");
+			}
+		} catch (RuntimeException ex) {
+			this.manageLoggerComponent.debugErrorLog(
+					PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099E_UNEXPECTED_EXCEPTION, ex,
+					"analyze_error_match の自動解決に失敗（処理は続行）: " + info);
+		}
+	}
+
+	/**
+	 * シーズンのエラーのうち、もう統計に入っている試合のものを対応済みにする（2026-12-09 追加。例外は投げない）。
+	 *
+	 * @return 対応済みにした件数（失敗したら 0）
+	 */
+	public int resolveSeasonErrorsOfReflectedMatches() {
+		final String METHOD_NAME = "resolveSeasonErrorsOfReflectedMatches";
+		try {
+			int n = this.analyzeErrorWriter.resolveSeasonErrorsOfReflectedMatches();
+			if (n > 0) {
+				this.manageLoggerComponent.debugInfoLog(
+						PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
+						"統計に入った試合のシーズンのエラーを対応済みにしました: " + n + "件");
+			}
+			return n;
+		} catch (RuntimeException ex) {
+			this.manageLoggerComponent.debugErrorLog(
+					PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099E_UNEXPECTED_EXCEPTION, ex,
+					"シーズンのエラーの自動解決に失敗（処理は続行）");
+			return 0;
+		}
+	}
+
 	public void resolve(String bmNumber, AnalyzeErrorInfo info) {
 		final String METHOD_NAME = "resolve";
 		if (info == null) {

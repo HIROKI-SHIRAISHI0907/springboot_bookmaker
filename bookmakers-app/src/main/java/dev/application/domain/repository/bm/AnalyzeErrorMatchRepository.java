@@ -121,4 +121,43 @@ public interface AnalyzeErrorMatchRepository {
 			@Param("league") String league,
 			@Param("homeTeamName") String homeTeamName,
 			@Param("awayTeamName") String awayTeamName);
+
+	/**
+	 * 統計を最後まで登録できた試合の、各 BM（BM_Mxxx）の古い未対応エラーを対応済みにする（2026-12-09 追加）。
+	 * <p>{@code before} より前に最後に起きたエラーだけ（今回の取り込みで新しく起きたエラーは残す）。
+	 * B006（BM_B006）・B018（BM_M097）の行は MainStat・AnalyzeManualStat が別に扱うので対象外。</p>
+	 */
+	@Update({
+			"UPDATE analyze_error_match SET resolved_flg = TRUE, resolved_at = NOW(), resolved_by = 'AUTO', ",
+			"update_id = 'SYSTEM', update_time = NOW() ",
+			"WHERE bm_number LIKE 'BM_M%' AND bm_number <> 'BM_M097' ",
+			"AND country = #{country} AND league = #{league} ",
+			"AND home_team_name = #{homeTeamName} AND away_team_name = #{awayTeamName} ",
+			"AND resolved_flg = FALSE AND last_occurred_at < #{before}"
+	})
+	int resolveStaleByMatch(
+			@Param("country") String country,
+			@Param("league") String league,
+			@Param("homeTeamName") String homeTeamName,
+			@Param("awayTeamName") String awayTeamName,
+			@Param("before") java.sql.Timestamp before);
+
+	/**
+	 * シーズンのエラー（「シーズンが見つかりません」「シーズン取得でエラー」）のうち、その試合がもう統計（surface_overview_match）に
+	 * 入っているものを対応済みにする（2026-12-09 追加。B006 の最後に毎回流す）。
+	 * <p>シーズンはどの BM も同じ方法で引くので、BM_M031 に入っていれば、ほかの BM のシーズンのエラーも解決済みとみなせる。
+	 * 例: 2026-12-08 ブラジル セリエ A（マスタを直して取り込み直したが、エラーの表示だけ残った）。</p>
+	 *
+	 * @return 対応済みにした件数
+	 */
+	@Update({
+			"UPDATE analyze_error_match e SET resolved_flg = TRUE, resolved_at = NOW(), resolved_by = 'AUTO', ",
+			"update_id = 'SYSTEM', update_time = NOW() ",
+			"WHERE e.resolved_flg = FALSE ",
+			"AND e.error_type IN ('SEASON_NOT_FOUND', 'SEASON_RESOLVE_FAILED') ",
+			"AND EXISTS (SELECT 1 FROM surface_overview_match s ",
+			"            WHERE s.country = e.country AND s.league = e.league ",
+			"              AND s.team = e.home_team_name AND s.opponent = e.away_team_name AND s.ha = 'H')"
+	})
+	int resolveSeasonErrorsOfReflectedMatches();
 }

@@ -324,6 +324,8 @@ public class MainStat implements ServiceIF {
 	 * </ul>
 	 */
 	private void reconcileErrors() {
+		// 2026-12-09: 各 BM の「シーズンが見つかりません」「シーズン取得でエラー」のうち、もう統計に入った試合の分も片付ける
+		this.analyzeErrorRecorder.resolveSeasonErrorsOfReflectedMatches();
 		try {
 			java.util.Set<String> unresolved = this.analyzeErrorRecorder.findUnresolvedKeys(ERROR_BM);
 			if (unresolved == null || unresolved.isEmpty()) {

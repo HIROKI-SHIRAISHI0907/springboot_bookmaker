@@ -80,6 +80,18 @@ public class AnalyzeErrorWriter {
 	 * @return 更新件数
 	 */
 	@Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+	/** シーズンのエラーのうち、もう統計に入っている試合のものを対応済みにする（2026-12-09 追加） */
+	public int resolveSeasonErrorsOfReflectedMatches() {
+		return this.analyzeErrorMatchRepository.resolveSeasonErrorsOfReflectedMatches();
+	}
+
+	/** 試合の各 BM の古い未対応エラーを対応済みにする（2026-12-09 追加。{@link AnalyzeErrorMatchRepository#resolveStaleByMatch}） */
+	public int resolveStale(String country, String league, String homeTeamName, String awayTeamName,
+			java.sql.Timestamp before) {
+		return this.analyzeErrorMatchRepository.resolveStaleByMatch(
+				nvl(country), nvl(league), nvl(homeTeamName), nvl(awayTeamName), before);
+	}
+
 	public int resolve(String bmNumber, String country, String league, String homeTeamName, String awayTeamName) {
 		return this.analyzeErrorMatchRepository.resolveByMatch(
 				nvl(bmNumber), nvl(country), nvl(league), nvl(homeTeamName), nvl(awayTeamName));
