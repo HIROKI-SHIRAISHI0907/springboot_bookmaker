@@ -38,4 +38,7 @@ public class AnalyzeErrorSummaryDTO {
 
 	/** 最新のエラー内容 */
 	private String latestMessage;
+
+	/** 次の対応（未対応がある行だけ。2026-12-09 追加） */
+	private AnalyzeErrorAction action;
 }

@@ -83,6 +83,9 @@ public class AnalyzeErrorService {
 
 	private final AnalyzeErrorMatchWebRepository repo;
 
+	/** 次の対応の判定（2026-12-09 追加） */
+	private final AnalyzeErrorActionJudge actionJudge;
+
 	/**
 	 * 一覧
 	 */
@@ -94,6 +97,7 @@ public class AnalyzeErrorService {
 		int total = repo.count(cond);
 		List<AnalyzeErrorDTO> items = (o < total) ? repo.search(cond, o, l) : new ArrayList<>();
 		items.forEach(i -> i.setErrorTypeLabel(labelOf(i.getErrorType())));
+		actionJudge.apply(items);
 		return new AnalyzeErrorListResponse(o, l, total, items);
 	}
 
@@ -105,6 +109,7 @@ public class AnalyzeErrorService {
 		AnalyzeErrorDTO dto = repo.findBySeq(seq);
 		if (dto != null) {
 			dto.setErrorTypeLabel(labelOf(dto.getErrorType()));
+			actionJudge.apply(java.util.List.of(dto));
 		}
 		return dto;
 	}
@@ -116,6 +121,7 @@ public class AnalyzeErrorService {
 	public List<AnalyzeErrorSummaryDTO> findSummary() {
 		List<AnalyzeErrorSummaryDTO> list = repo.findSummary();
 		list.forEach(s -> s.setErrorTypeLabel(labelOf(s.getErrorType())));
+		actionJudge.applySummary(list);
 		return list;
 	}
 

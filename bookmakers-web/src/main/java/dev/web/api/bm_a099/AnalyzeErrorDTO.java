@@ -82,4 +82,7 @@ public class AnalyzeErrorDTO {
 
 	/** メモ */
 	private String note;
+
+	/** 次の対応（未対応の行だけ。2026-12-09 追加） */
+	private AnalyzeErrorAction action;
 }
