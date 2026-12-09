@@ -432,6 +432,8 @@ public class CoreStat implements StatIF {
 					continue;
 				}
 
+				// 手動（B018・終了済データだけ）は CSV が無いので、決まった仮の値（B011 の突き合わせ・B013 の削除で
+				//   本物の CSV と間違えないように、実在しない名前にしている。手動かどうかは source_type = '02'）
 				String csvId = manualFlg ? CSV_ID_MANUAL : safe(row.getFilePath()).trim();
 				if (csvId.isEmpty()) {
 					continue;
