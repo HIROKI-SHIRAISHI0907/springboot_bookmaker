@@ -156,6 +156,12 @@ public class RealFinDataConvertJsonStat {
 	/** 未来データの取り直しの依頼ファイル（未来データのバケット。日付ごと。2026-12-08 追加） */
 	static final String FUTURE_RESCRAPE_PREFIX = "trigger/future_rescrape_";
 
+	/**
+	 * ECS 稼働時間（ecs_slots）の作り直しの依頼ファイル（no_ecs のバケット。日付ごと。2026-12-09 追加）。
+	 * 置かれると Lambda no-ecs-slot-refresh が no-game スクレイパーを起動し、今日・明日の ecs_slots を作り直す。
+	 */
+	static final String SLOT_REFRESH_PREFIX = "trigger/slot_refresh_";
+
 	/** 取り直しを依頼する状態（途中で止まった・日程が変わる試合） */
 	private static final java.util.Set<String> RESCRAPE_STATUSES = java.util.Set.of("中断", "中止", "延期");
 
@@ -492,9 +498,11 @@ public class RealFinDataConvertJsonStat {
 			matches.add(row);
 		}
 		final String bucket = pathConfig.getS3BucketsFuture();
-		cleanupOldRescrapeTriggers(bucket, today);
+		cleanupOldRescrapeTriggers(bucket, FUTURE_RESCRAPE_PREFIX, today);
+		final String noEcsBucket = pathConfig.getS3NoEcs();
+		cleanupOldRescrapeTriggers(noEcsBucket, SLOT_REFRESH_PREFIX, today);
 		if (matches.isEmpty()) {
-			info(METHOD_NAME, "途中で止まった試合は無いため、未来データの取り直しは依頼しません");
+			info(METHOD_NAME, "途中で止まった試合は無いため、未来データ・ECS 稼働時間の取り直しは依頼しません");
 			return;
 		}
 		Map<String, Object> body = new LinkedHashMap<>();
@@ -505,15 +513,30 @@ public class RealFinDataConvertJsonStat {
 		String key = FUTURE_RESCRAPE_PREFIX + today + ".json";
 		s3Operator.putJson(bucket, key, objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(body));
 		info(METHOD_NAME, "未来データの取り直しを依頼しました: s3://" + bucket + "/" + key + " 試合数=" + matches.size());
+
+		// 2026-12-09: ECS 稼働時間（今日・明日の ecs_slots）も作り直す。前日の夕方に作った今日の分には、
+		//   その後に中断した試合の続き（今日・明日の再開）が入っていないことがあるため（12/6 中断 → 12/9 再開の山口 vs 熊本）。
+		//   失敗しても未来データの取り直しの依頼はそのまま。
+		Map<String, Object> slot = new LinkedHashMap<>();
+		slot.put("date", today.toString());
+		slot.put("reason", "途中で止まった試合（中断・中止・延期）があったため、今日・明日の ECS 稼働時間を作り直す");
+		slot.put("matches", matches);
+		String slotKey = SLOT_REFRESH_PREFIX + today + ".json";
+		try {
+			s3Operator.putJson(noEcsBucket, slotKey, objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(slot));
+			info(METHOD_NAME, "ECS 稼働時間の作り直しを依頼しました: s3://" + noEcsBucket + "/" + slotKey);
+		} catch (RuntimeException e) {
+			info(METHOD_NAME, "ECS 稼働時間の作り直しの依頼に失敗（続けます）: " + e.getMessage());
+		}
 	}
 
-	/** {@value #FUTURE_RESCRAPE_KEEP_DAYS} 日より前の依頼ファイルを消す（失敗してもログのみ） */
-	private void cleanupOldRescrapeTriggers(String bucket, LocalDate today) {
+	/** {@value #FUTURE_RESCRAPE_KEEP_DAYS} 日より前の依頼ファイル（prefix ＋ 日付.json）を消す（失敗してもログのみ） */
+	private void cleanupOldRescrapeTriggers(String bucket, String prefix, LocalDate today) {
 		final String METHOD_NAME = "cleanupOldRescrapeTriggers";
 		try {
 			List<String> old = new ArrayList<>();
-			for (String key : s3Operator.listKeys(bucket, FUTURE_RESCRAPE_PREFIX)) {
-				String d = key.substring(FUTURE_RESCRAPE_PREFIX.length()).replace(".json", "");
+			for (String key : s3Operator.listKeys(bucket, prefix)) {
+				String d = key.substring(prefix.length()).replace(".json", "");
 				try {
 					if (LocalDate.parse(d).isBefore(today.minusDays(FUTURE_RESCRAPE_KEEP_DAYS))) {
 						old.add(key);
