@@ -83,11 +83,19 @@ public class AnalyzeManualStat {
 	@Autowired
 	private ManageLoggerComponent manageLoggerComponent;
 
+	/** 2026-12-09: 1 試合ずつ取り込み、失敗した試合は未反映データ参照に記録して次へ進む */
+	@Autowired
+	private dev.application.analyze.common.error.AnalyzeErrorRecorder analyzeErrorRecorder;
+
 	/**
 	 * 登録ロジック
+	 * <p>2026-12-09 修正: メソッド全体のトランザクションをやめ、1 試合ずつ「統計 → analyze_manual_data 登録」まで終わらせる。
+	 * 以前は 1 試合でも例外（例: BM_M031 キー項目が空）になると全体がロールバックされ、
+	 * csv_detail_manage・analyze_manual_data に何も残らない一方で、各 Stat の保存（別トランザクション）は残っていた。
+	 * そのため毎日同じ試合を取り込み直し、加算型の BM_M003（team_monthly_score_summary）が二重・三重になり、
+	 * 例外の試合より後ろの試合（J3 の序盤など）はいつまでも取り込まれなかった。</p>
 	 * @return
 	 */
-	@Transactional(rollbackFor = Exception.class)
 	public int manualStat() {
 		final String METHOD_NAME = "manualStat";
 
@@ -207,100 +215,80 @@ public class AnalyzeManualStat {
 		Map<String, Map<String, List<BookDataEntity>>> entities =
 				getStatInfo.buildStatMapFromEntities(bookDataList);
 
-		int processedCount = 0;
-		try {
-			for (Map.Entry<String, Map<String, List<BookDataEntity>>> outerEntry : entities.entrySet()) {
-				String outerKey = outerEntry.getKey();
-				Map<String, List<BookDataEntity>> innerMap = outerEntry.getValue();
+		// 試合（カテゴリ|ホーム|アウェー）→ その試合の終了済の行（analyze_manual_data に登録する）
+		Map<String, List<DataEntity>> targetsByMatch = new LinkedHashMap<>();
+		for (DataEntity e : analyzeTargetList) {
+			targetsByMatch.computeIfAbsent(matchKeyOf(e.getDataCategory(), e.getHomeTeamName(), e.getAwayTeamName()),
+					k -> new ArrayList<>()).add(e);
+		}
 
-				if (innerMap == null || innerMap.isEmpty()) {
+		int processedCount = 0;
+		int okMatches = 0;
+		int failedMatches = 0;
+		for (Map.Entry<String, Map<String, List<BookDataEntity>>> outerEntry : entities.entrySet()) {
+			String outerKey = outerEntry.getKey();
+			Map<String, List<BookDataEntity>> innerMap = outerEntry.getValue();
+
+			if (innerMap == null || innerMap.isEmpty()) {
+				continue;
+			}
+
+			for (Map.Entry<String, List<BookDataEntity>> innerEntry : innerMap.entrySet()) {
+				String innerKey = innerEntry.getKey();
+				List<BookDataEntity> singleBookDataList = innerEntry.getValue();
+
+				if (singleBookDataList == null || singleBookDataList.isEmpty()) {
 					continue;
 				}
+				BookDataEntity first = singleBookDataList.get(0);
+				List<DataEntity> matchRows = targetsByMatch.getOrDefault(
+						matchKeyOf(first.getGameTeamCategory(), first.getHomeTeamName(), first.getAwayTeamName()),
+						new ArrayList<>());
 
-				for (Map.Entry<String, List<BookDataEntity>> innerEntry : innerMap.entrySet()) {
-					String innerKey = innerEntry.getKey();
-					List<BookDataEntity> singleBookDataList = innerEntry.getValue();
+				Map<String, List<BookDataEntity>> singleInnerMap = new LinkedHashMap<>();
+				singleInnerMap.put(innerKey, singleBookDataList);
 
-					if (singleBookDataList == null || singleBookDataList.isEmpty()) {
-						continue;
-					}
+				Map<String, Map<String, List<BookDataEntity>>> singleEntityMap = new LinkedHashMap<>();
+				singleEntityMap.put(outerKey, singleInnerMap);
 
-					Map<String, List<BookDataEntity>> singleInnerMap = new LinkedHashMap<>();
-					singleInnerMap.put(innerKey, singleBookDataList);
-
-					Map<String, Map<String, List<BookDataEntity>>> singleEntityMap = new LinkedHashMap<>();
-					singleEntityMap.put(outerKey, singleInnerMap);
-
+				try {
 					int currentProcessedCount = coreStat.execute(singleEntityMap, true);
 					processedCount += currentProcessedCount;
-
-					String messageCd = MessageCdConst.MCD00099I_LOG;
+					okMatches++;
 					this.manageLoggerComponent.debugInfoLog(
-							PROJECT_NAME,
-							CLASS_NAME,
-							METHOD_NAME,
-							messageCd,
+							PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
 							"CoreStat SUCCESS : currentProcessedCount=" + currentProcessedCount
 									+ ", totalProcessedCount=" + processedCount
 									+ ", outerKey=" + outerKey
 									+ ", innerKey=" + innerKey);
+				} catch (Exception e1) {
+					// 2026-12-09: この試合だけ失敗にして次の試合へ進む（全体は止めない）。
+					//   途中の Stat までは保存されている可能性があるため、取り直しで加算型の統計が二重にならないよう、
+					//   この試合も analyze_manual_data に登録して次回の対象から外す（未反映データ参照で確認できる）。
+					failedMatches++;
+					this.manageLoggerComponent.debugErrorLog(
+							PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099E_UNEXPECTED_EXCEPTION, e1,
+							"coreStat error（この試合は飛ばして次へ） outerKey=" + outerKey + ", innerKey=" + innerKey);
+					try {
+						this.analyzeErrorRecorder.record(BM_NUMBER, dev.common.error.AnalyzeErrorType.UNEXPECTED,
+								"終了済データだけの試合を統計に入れられませんでした（一部の統計だけ入っている可能性があります）: "
+										+ e1.getMessage(),
+								dev.common.error.AnalyzeErrorInfo.match(nvl(first.getGameTeamCategory()),
+										nvl(first.getHomeTeamName()), nvl(first.getAwayTeamName())),
+								null, e1);
+					} catch (RuntimeException ignore) {
+						// 記録に失敗しても続ける
+					}
 				}
+				// 9) この試合を analyze_manual_data に登録（成功・失敗どちらも。失敗の扱いは上の説明のとおり）
+				registerManualData(matchRows);
 			}
-
-			String messageCd = MessageCdConst.MCD00099I_LOG;
-			this.manageLoggerComponent.debugInfoLog(
-					PROJECT_NAME,
-					CLASS_NAME,
-					METHOD_NAME,
-					messageCd,
-					"CoreStat FINISH : totalProcessedCount=" + processedCount);
-
-		} catch (Exception e1) {
-			String messageCd = MessageCdConst.MCD00099E_UNEXPECTED_EXCEPTION;
-			this.manageLoggerComponent.debugErrorLog(
-					PROJECT_NAME, CLASS_NAME, METHOD_NAME, messageCd, e1, "coreStat error");
-			this.manageLoggerComponent.createSystemException(
-					PROJECT_NAME, CLASS_NAME, METHOD_NAME, messageCd, null, null);
-			return 0;
 		}
 
-		if (processedCount <= 0) {
-			this.manageLoggerComponent.debugWarnLog(
-					PROJECT_NAME, CLASS_NAME, METHOD_NAME,
-					MessageCdConst.MCD00004I_OTHER_EXECUTION_GREEN_FIN,
-					"coreStat processedCount=0");
-			return 0;
-		}
-
-		// 9) 成功した対象のみ analyze_manual_data に登録
-		for (DataEntity entity : analyzeTargetList) {
-			AnalyzeManualEntity manualEntity = new AnalyzeManualEntity();
-			manualEntity.setGameCategory(nvl(entity.getDataCategory()));
-			manualEntity.setTimes(nvl(entity.getTimes()));
-			manualEntity.setHomeTeamName(nvl(entity.getHomeTeamName()));
-			manualEntity.setAwayTeamName(nvl(entity.getAwayTeamName()));
-			manualEntity.setMatchId(nvl(entity.getMatchId()));
-
-			int result = analyzeManualDataRepository.insertAnalyzeManualData(manualEntity);
-			if (result != 1) {
-				String messageCd = MessageCdConst.MCD00007E_INSERT_FAILED;
-				this.rootCauseWrapper.throwUnexpectedRowCount(
-						PROJECT_NAME, CLASS_NAME, METHOD_NAME,
-						messageCd,
-						1, result,
-						entity.getDataCategory() + ": "
-								+ entity.getHomeTeamName() + "-"
-								+ entity.getAwayTeamName());
-			}
-
-			String messageCd = MessageCdConst.MCD00005I_INSERT_SUCCESS;
-			this.manageLoggerComponent.debugInfoLog(
-					PROJECT_NAME, CLASS_NAME, METHOD_NAME, messageCd,
-					BM_NUMBER + " analyze_manual_data登録件数: " + result + "件 ("
-							+ entity.getDataCategory() + ": "
-							+ entity.getHomeTeamName() + "-"
-							+ entity.getAwayTeamName() + ")");
-		}
+		this.manageLoggerComponent.debugInfoLog(
+				PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
+				"CoreStat FINISH : totalProcessedCount=" + processedCount
+						+ ", 成功した試合=" + okMatches + ", 失敗した試合=" + failedMatches);
 
 		this.manageLoggerComponent.debugEndInfoLog(
 				PROJECT_NAME, CLASS_NAME, METHOD_NAME);
@@ -514,6 +502,40 @@ public class AnalyzeManualStat {
 		}
 
 		return Long.MIN_VALUE;
+	}
+
+	/** 試合のキー（カテゴリ|ホーム|アウェー。前後の空白を除く。2026-12-09 追加） */
+	private String matchKeyOf(String category, String home, String away) {
+		return nvl(category).trim() + "|" + nvl(home).trim() + "|" + nvl(away).trim();
+	}
+
+	/**
+	 * 1 試合分の終了済の行を analyze_manual_data に登録する（2026-12-09 追加。以前は全試合の最後にまとめて登録していた）。
+	 */
+	private void registerManualData(List<DataEntity> rows) {
+		final String METHOD_NAME = "registerManualData";
+		for (DataEntity entity : rows) {
+			AnalyzeManualEntity manualEntity = new AnalyzeManualEntity();
+			manualEntity.setGameCategory(nvl(entity.getDataCategory()));
+			manualEntity.setTimes(nvl(entity.getTimes()));
+			manualEntity.setHomeTeamName(nvl(entity.getHomeTeamName()));
+			manualEntity.setAwayTeamName(nvl(entity.getAwayTeamName()));
+			manualEntity.setMatchId(nvl(entity.getMatchId()));
+			try {
+				int result = analyzeManualDataRepository.insertAnalyzeManualData(manualEntity);
+				this.manageLoggerComponent.debugInfoLog(
+						PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00005I_INSERT_SUCCESS,
+						BM_NUMBER + " analyze_manual_data登録件数: " + result + "件 ("
+								+ entity.getDataCategory() + ": "
+								+ entity.getHomeTeamName() + "-"
+								+ entity.getAwayTeamName() + ")");
+			} catch (RuntimeException e) {
+				this.manageLoggerComponent.debugErrorLog(
+						PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00007E_INSERT_FAILED, e,
+						BM_NUMBER + " analyze_manual_data の登録に失敗（次の試合へ進む）: "
+								+ entity.getDataCategory() + ": " + entity.getHomeTeamName() + "-" + entity.getAwayTeamName());
+			}
+		}
 	}
 
 	/**
