@@ -25,6 +25,10 @@ public class BmJobRunner implements ApplicationRunner {
 	@Autowired
 	private ExportCsvBatch exportCsvBatch;
 
+	/** 前回から何も変わっていなければ B011・B006 を動かさない（2026-12-09 追加） */
+	@Autowired
+	private StatRunGate statRunGate;
+
 	@Override
 	public void run(ApplicationArguments args) throws Exception {
 		String mode = System.getenv().getOrDefault("BATCH_MODE", "worker");
@@ -50,8 +54,17 @@ public class BmJobRunner implements ApplicationRunner {
 		try {
 			switch (job) {
 			case "B006" -> {
-				log.info("Execute B006 -> MainStat");
-				exit = mainStat.execute();
+				StatRunGate.Decision d = statRunGate.decide("B006");
+				if (!d.run) {
+					log.info("B006 は動かしません: {}。直したいものは未反映データ参照の「次の対応」を確認してください", d.reason);
+					exit = 0;
+				} else {
+					log.info("Execute B006 -> MainStat（{}）", d.reason);
+					exit = mainStat.execute();
+					if (exit != 9) {
+						statRunGate.saveAfterRun("B006");
+					}
+				}
 			}
 			case "B014" -> {
 				log.info("Execute B014 -> MainStat. country={}, league={}", country, league);
@@ -63,6 +76,19 @@ public class BmJobRunner implements ApplicationRunner {
 				exit = 0;
 			}
 			case "B011" -> {
+				// 2026-12-09: 前回から入力のデータ・マスタが何も変わっていなければ B011・B006 は動かさない（B018 は動かす）
+				StatRunGate.Decision gate = statRunGate.decide("B011");
+				if (!gate.run) {
+					log.info("B011・B006 は動かしません: {}。直したいものは未反映データ参照の「次の対応」を確認してください", gate.reason);
+					if (chainEnabled("B011_CHAIN_B018")) {
+						log.info("Execute B018 -> AnalyzeManualStat（B011・B006 は見送り）");
+						exit = runAfterB011("B018", () -> analyzeManualStat.manualStat());
+						log.info("B018 end: exit={}", exit);
+						statRunGate.refreshAfterSkip();
+					}
+					break;
+				}
+				log.info("B011 を動かします（{}）", gate.reason);
 				// 2026-11-20: bookmakers-batch から移動（統計用のプロジェクトで動かす）
 				log.info("Execute B011 -> ExportCsvBatch");
 				int rc = exportCsvBatch.execute(false);
@@ -88,6 +114,10 @@ public class BmJobRunner implements ApplicationRunner {
 					}
 				} else {
 					log.info("B011_CHAIN_B006=false のため、B006 は続けて動かしません");
+				}
+				// 2026-12-09: 終わった後の状態を保存（次の日、何も変わっていなければ動かさない）。途中で落ちたら保存しない
+				if (exit != 9) {
+					statRunGate.saveAfterRun("B011");
 				}
 			}
 			case "B018" -> {
