@@ -9,6 +9,8 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import dev.web.api.common.AdminSeasonScope;
+
 import dev.common.util.DateOffsetDecisionUtil;
 import dev.web.api.bm_a018.MatchDataByDateItemResource;
 
@@ -20,11 +22,23 @@ public class MatchDataRepository {
 
     private final NamedParameterJdbcTemplate bmJdbcTemplate;
 
+    /** シーズンの期間内の試合だけにする（2026-12-09 追加） */
+    private final AdminSeasonScope adminSeasonScope;
+
     public MatchDataRepository(
-            @Qualifier("bmJdbcTemplate") NamedParameterJdbcTemplate bmJdbcTemplate
+            @Qualifier("bmJdbcTemplate") NamedParameterJdbcTemplate bmJdbcTemplate,
+            AdminSeasonScope adminSeasonScope
     ) {
         this.bmJdbcTemplate = bmJdbcTemplate;
+        this.adminSeasonScope = adminSeasonScope;
     }
+
+    /**
+     * シーズンの期間内の試合だけ（2026-12-09 追加。{@link AdminSeasonScope}）。
+     * 試合の日時はその日の最初の記録日時（試合開始のころ）で判定する
+     * （最終節が日付をまたいで終わっても、最終日の試合として出すため）。
+     */
+    private static final String SEASON_VISIBLE = AdminSeasonScope.visibleSql("dataCategory", "firstRecordTime");
 
     /**
      * 指定日の対戦データ総件数を取得
@@ -33,6 +47,15 @@ public class MatchDataRepository {
         String sql = """
             WITH ranked AS (
                 SELECT
+                    d.data_category   AS dataCategory,
+                    d.record_time     AS sortRecordTime,
+                    MIN(d.record_time) OVER (
+                        PARTITION BY COALESCE(
+                            NULLIF(d.match_id, ''),
+                            NULLIF(d.game_id, ''),
+                            d.home_team_name || '|' || d.away_team_name || '|' || COALESCE(d.data_category, '')
+                        )
+                    ) AS firstRecordTime,
                     ROW_NUMBER() OVER (
                         PARTITION BY COALESCE(
                             NULLIF(d.match_id, ''),
@@ -47,11 +70,11 @@ public class MatchDataRepository {
             SELECT COUNT(*)
             FROM ranked
             WHERE rn = 1
-        """;
+              AND """ + SEASON_VISIBLE;
 
         Integer count = bmJdbcTemplate.queryForObject(
                 sql,
-                dateParams(targetDate),
+                dateParams(targetDate).addValue(AdminSeasonScope.PARAM, adminSeasonScope.json()),
                 Integer.class);
 
         return count == null ? 0 : count;
@@ -79,6 +102,13 @@ public class MatchDataRepository {
                     d.add_manual_flg  AS addManualFlg,
                     d.record_time     AS recordTime,
                     d.record_time     AS sortRecordTime,
+                    MIN(d.record_time) OVER (
+                        PARTITION BY COALESCE(
+                            NULLIF(d.match_id, ''),
+                            NULLIF(d.game_id, ''),
+                            d.home_team_name || '|' || d.away_team_name || '|' || COALESCE(d.data_category, '')
+                        )
+                    ) AS firstRecordTime,
                     ROW_NUMBER() OVER (
                         PARTITION BY COALESCE(
                             NULLIF(d.match_id, ''),
@@ -101,6 +131,7 @@ public class MatchDataRepository {
                 recordTime
             FROM ranked
             WHERE rn = 1
+              AND """ + SEASON_VISIBLE + """
             ORDER BY sortRecordTime DESC
             LIMIT :limit OFFSET :offset
         """;
@@ -108,6 +139,7 @@ public class MatchDataRepository {
         return bmJdbcTemplate.query(
             sql,
             dateParams(targetDate)
+                .addValue(AdminSeasonScope.PARAM, adminSeasonScope.json())
                 .addValue("limit", limit)
                 .addValue("offset", offset),
             (rs, n) -> {

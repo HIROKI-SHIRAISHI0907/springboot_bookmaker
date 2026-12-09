@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import dev.common.util.DateOffsetDecisionUtil;
+import dev.web.api.common.AdminSeasonScope;
 import dev.web.api.bm_a038.MatchDetailReferenceDTO;
 
 /**
@@ -22,9 +23,14 @@ public class MatchDetailReferenceRepository {
 
 	private final NamedParameterJdbcTemplate bmJdbcTemplate;
 
+	/** シーズンの期間内の試合だけにする（2026-12-09 追加） */
+	private final AdminSeasonScope adminSeasonScope;
+
 	public MatchDetailReferenceRepository(
-			@Qualifier("bmJdbcTemplate") NamedParameterJdbcTemplate bmJdbcTemplate) {
+			@Qualifier("bmJdbcTemplate") NamedParameterJdbcTemplate bmJdbcTemplate,
+			AdminSeasonScope adminSeasonScope) {
 		this.bmJdbcTemplate = bmJdbcTemplate;
+		this.adminSeasonScope = adminSeasonScope;
 	}
 
 	/** 検索条件 */
@@ -37,10 +43,12 @@ public class MatchDetailReferenceRepository {
 			  AND (CAST(:dateFrom AS VARCHAR) IS NULL OR m.match_date >= CAST(CAST(:dateFrom AS VARCHAR) AS DATE))
 			  AND (CAST(:dateTo AS VARCHAR) IS NULL OR m.match_date <= CAST(CAST(:dateTo AS VARCHAR) AS DATE))
 			  AND (CAST(:errorsOnly AS BOOLEAN) = FALSE OR COALESCE(m.scrape_errors, '') <> '')
-			""";
+			""" + "  AND " + AdminSeasonScope.visibleSql("m.category",
+					"(CAST(m.match_date AS timestamp) AT TIME ZONE 'Asia/Tokyo')"); // 2026-12-09: シーズンの期間内だけ
 
-	private static MapSqlParameterSource params(String keyword, String dateFrom, String dateTo, boolean errorsOnly) {
+	private MapSqlParameterSource params(String keyword, String dateFrom, String dateTo, boolean errorsOnly) {
 		return new MapSqlParameterSource()
+				.addValue(AdminSeasonScope.PARAM, this.adminSeasonScope.json())
 				.addValue("keyword", keyword)
 				.addValue("dateFrom", dateFrom)
 				.addValue("dateTo", dateTo)
