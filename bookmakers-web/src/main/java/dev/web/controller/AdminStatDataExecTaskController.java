@@ -31,6 +31,8 @@ public class AdminStatDataExecTaskController {
 	@PostMapping("/stat-data")
 	public ResponseEntity<StatResponseResource> execute(@RequestBody(required = false) StatRequestResource req) {
 		Map<String, String> env = new HashMap<>();
+		// 2026-12-09: 管理画面からの手動の起動は、前回から変わっていなくても動かす（bookmakers-app StatRunGate）
+		env.put("BM_FORCE", "true");
 		String taskArn = runner.runBatch("B006", env);
 
 		StatResponseResource res = new StatResponseResource();

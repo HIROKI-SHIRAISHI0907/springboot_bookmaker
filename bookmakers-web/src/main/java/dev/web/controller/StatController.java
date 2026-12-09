@@ -35,6 +35,8 @@ public class StatController {
         // 例: env.put("COUNTRY", req.getCountry());
         // 例: env.put("LEAGUE", req.getLeague());
 
+        // 2026-12-09: 管理画面からの手動の起動は、前回から変わっていなくても動かす（bookmakers-app StatRunGate）
+        env.put("BM_FORCE", "true");
         String taskArn = runner.runBatch("B006", env);
 
         StatResponseResource res = new StatResponseResource();
