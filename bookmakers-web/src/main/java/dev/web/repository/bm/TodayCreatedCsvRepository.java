@@ -36,6 +36,7 @@ public class TodayCreatedCsvRepository {
         String sql = """
             SELECT
               cdm.csv_id         AS csvId,
+              cdm.source_type    AS sourceType,
               cdm.data_category  AS dataCategory,
               cdm.season         AS season,
               cdm.home_team_name AS homeTeamName,
@@ -58,6 +59,7 @@ public class TodayCreatedCsvRepository {
             (rs, n) -> {
                 TodayCreatedCsvItemResource item = new TodayCreatedCsvItemResource();
                 item.setCsvId(rs.getString("csvId"));
+                item.setSourceType(rs.getString("sourceType"));
                 item.setDataCategory(rs.getString("dataCategory"));
                 item.setSeason(rs.getString("season"));
                 item.setHomeTeamName(rs.getString("homeTeamName"));

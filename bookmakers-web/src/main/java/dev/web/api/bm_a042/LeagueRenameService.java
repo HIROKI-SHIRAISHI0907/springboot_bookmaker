@@ -22,6 +22,8 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>{@link #rename}: 置き換える（static_data → future_master の順）</li>
  * </ul>
  * <p>統計（B011 の CSV・統計テーブル）は旧リーグ名のまま残るので、必要なら置き換え後に作り直す。</p>
+ * <p>2026-12-08: 統計CSV は旧名のまま残るが、統計（bookmakers-app B006 / BM_M097）が別名を見て今の名前に読み替えて集計する。
+ * 置き換え前に集計した統計テーブルの行は bookmakers-app/aws/leagueNameAlias/stat_league_rename.sql で 1 回だけそろえる。</p>
  * <p>2026-12-04: 置き換えたら旧名を別名（league_name_alias）として登録し、これからの取り込み（B008 / B005）でも新しい名前にそろえる。</p>
  * @author shiraishitoshio
  */
