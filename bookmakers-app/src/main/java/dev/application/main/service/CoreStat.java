@@ -412,6 +412,12 @@ public class CoreStat implements StatIF {
 		if (manualFlg) {
 			// 手動データ: 既存の記録が1件でもあれば反映済み
 			List<CsvDetailManageEntity> existingAnyList = this.csvDetailManageRepository.selectByExactKeys(candidates);
+			// 2026-12-09: 取り込み待ち（'0'）の CSV の行は、B018 が終了済の行だけで補う（AnalyzeManualStat で
+			//   試合から 3 日たったものだけ渡ってくる）。反映済み（'1'）の行があるときだけ飛ばす。
+			//   補ったときは insertCsvDetail（ON CONFLICT で更新）で '1'・source_type '02' になり、後で B006 が取り込むことはない。
+			if (existingAnyList != null) {
+				existingAnyList.removeIf(x -> x == null || !"1".equals(x.getCheckFinFlg() == null ? "" : x.getCheckFinFlg().trim()));
+			}
 			if (existingAnyList != null && !existingAnyList.isEmpty()) {
 				this.loggerComponent.debugInfoLog(
 						PROJECT_NAME, CLASS_NAME, METHOD_NAME,

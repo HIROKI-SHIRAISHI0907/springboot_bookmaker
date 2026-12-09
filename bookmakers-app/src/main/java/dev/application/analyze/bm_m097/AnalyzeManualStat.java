@@ -251,10 +251,13 @@ public class AnalyzeManualStat {
 				Map<String, Map<String, List<BookDataEntity>>> singleEntityMap = new LinkedHashMap<>();
 				singleEntityMap.put(outerKey, singleInnerMap);
 
+				boolean register = true;
 				try {
 					int currentProcessedCount = coreStat.execute(singleEntityMap, true);
 					processedCount += currentProcessedCount;
 					okMatches++;
+					// 2026-12-09: 何も反映しなかった（シーズンが引けない・すでに反映済み）試合は登録しない（次回もう一度見る）
+					register = currentProcessedCount > 0;
 					this.manageLoggerComponent.debugInfoLog(
 							PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
 							"CoreStat SUCCESS : currentProcessedCount=" + currentProcessedCount
@@ -280,8 +283,10 @@ public class AnalyzeManualStat {
 						// 記録に失敗しても続ける
 					}
 				}
-				// 9) この試合を analyze_manual_data に登録（成功・失敗どちらも。失敗の扱いは上の説明のとおり）
-				registerManualData(matchRows);
+				// 9) この試合を analyze_manual_data に登録（反映した・失敗した試合。失敗の扱いは上の説明のとおり）
+				if (register) {
+					registerManualData(matchRows);
+				}
 			}
 		}
 
@@ -334,20 +339,67 @@ public class AnalyzeManualStat {
 					dataEntity.getHomeTeamName(),
 					dataEntity.getAwayTeamName());
 
-			boolean csvExists = csvExistsCache.computeIfAbsent(csvKey, k ->
-					this.csvDetailManageRepository.existsAnyCount(
-							dataEntity.getDataCategory(),
-							season,
-							dataEntity.getHomeTeamName(),
-							dataEntity.getAwayTeamName()) > 0
-			);
+			// 2026-12-09: CSV の行があっても、反映されないまま試合から FALLBACK_DAYS 日たったら終了済の行だけで補う
+			//   （B011 で CSV を作れなかった・B006 で取り込めない試合）。反映済み（'1'）・中断再開（'04'）は除く。
+			//   補ったら csv_detail_manage を反映済み（'1'・source_type '02'）にするので、後で B006 が CSV を取り込んで二重になることはない。
+			boolean target = csvExistsCache.computeIfAbsent(csvKey, k -> isManualTarget(dataEntity, season));
 
-			if (!csvExists) {
+			if (target) {
 				analyzeTargetList.add(dataEntity);
 			}
 		}
 
 		return analyzeTargetList;
+	}
+
+	/** CSV があっても反映されないまま、試合から何日たったら終了済の行だけで補うか（2026-12-09 追加） */
+	static final int FALLBACK_DAYS = 3;
+
+	/**
+	 * B018 で反映するか（2026-12-09 追加）。
+	 * <ul>
+	 *   <li>csv_detail_manage に行が無い → 反映する（今まで通り）</li>
+	 *   <li>反映済み（check_fin_flg = '1'）・中断再開（source_type = '04'）の行がある → 反映しない</li>
+	 *   <li>取り込み待ち（'0'）の行がある → 試合から {@link #FALLBACK_DAYS} 日たっていれば反映する（それまでは B006 に任せる）</li>
+	 * </ul>
+	 */
+	private boolean isManualTarget(DataEntity e, String season) {
+		final String METHOD_NAME = "isManualTarget";
+		List<Map<String, Object>> rows = this.csvDetailManageRepository.findFallbackGuard(
+				e.getDataCategory(), season, e.getHomeTeamName(), e.getAwayTeamName());
+		if (rows == null || rows.isEmpty()) {
+			return true;
+		}
+		for (Map<String, Object> r : rows) {
+			String fin = r.get("checkFinFlg") == null ? "" : String.valueOf(r.get("checkFinFlg")).trim();
+			String src = r.get("sourceType") == null ? "" : String.valueOf(r.get("sourceType")).trim();
+			if ("1".equals(fin) || "04".equals(src)) {
+				return false;
+			}
+		}
+		java.time.LocalDate matchDate = parseMatchDate(e.getRecordTime());
+		boolean old = matchDate != null
+				&& matchDate.isBefore(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Tokyo")).minusDays(FALLBACK_DAYS));
+		if (old) {
+			this.manageLoggerComponent.debugInfoLog(
+					PROJECT_NAME, CLASS_NAME, METHOD_NAME, MessageCdConst.MCD00099I_LOG,
+					"統計 CSV が " + FALLBACK_DAYS + " 日たっても反映されないため、終了済の行だけで補います: "
+							+ e.getDataCategory() + " " + e.getHomeTeamName() + "-" + e.getAwayTeamName()
+							+ " (試合日 " + matchDate + ")");
+		}
+		return old;
+	}
+
+	/** 記録時刻の日付（"yyyy-MM-dd..." / "yyyy/MM/dd..."。読めなければ null） */
+	private static java.time.LocalDate parseMatchDate(String recordTime) {
+		if (recordTime == null || recordTime.length() < 10) {
+			return null;
+		}
+		try {
+			return java.time.LocalDate.parse(recordTime.substring(0, 10).replace('/', '-'));
+		} catch (RuntimeException ex) {
+			return null;
+		}
 	}
 
 	/**

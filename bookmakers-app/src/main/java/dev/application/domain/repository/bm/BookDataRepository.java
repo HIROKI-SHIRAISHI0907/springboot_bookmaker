@@ -386,9 +386,20 @@ public interface BookDataRepository {
 			  AND d.match_id <> ''
 			  -- B018 で反映済みの試合は除く
 			  AND NOT EXISTS (SELECT 1 FROM analyze_manual_data a WHERE a.match_id = d.match_id)
+			  -- 2026-12-09: 反映済み（csv_detail_manage の check_fin_flg = '1'）・中断再開（source_type = '04'）の試合は除く
+			  --   （シーズンは見ない下調べ。試合より後に作られた行だけを見る。正確な判定は AnalyzeManualStat でシーズン込みで行う）
+			  AND NOT EXISTS (SELECT 1 FROM csv_detail_manage c
+			                   WHERE c.data_category = d.data_category
+			                     AND c.home_team_name = d.home_team_name
+			                     AND c.away_team_name = d.away_team_name
+			                     AND (c.check_fin_flg = '1' OR c.source_type = '04')
+			                     AND c.register_time >= d.record_time - INTERVAL '1 day')
 			  -- B011 が CSV にできる試合（前半・ハーフタイム・後半・終了済が揃っている）は除く。
 			  -- 順番は B011 と同じく seq_key 末尾の連番（static_data に seq 列は無い。2026-11-27 修正）。
-			  AND NOT EXISTS (
+			  -- 2026-12-09: ただし試合から 3 日たっても統計に入っていない試合（CSV を作れなかった・B006 で取り込めない）は、
+			  --   終了済の行だけで補う（60 日より前の試合は見ない）
+			  AND (d.record_time BETWEEN LOCALTIMESTAMP - INTERVAL '60 days' AND LOCALTIMESTAMP - INTERVAL '3 days'
+			       OR NOT EXISTS (
 			      SELECT 1
 			      FROM (
 			          SELECT MIN(x.ord) FILTER (WHERE x.times = 'ハーフタイム') AS ht,
@@ -408,7 +419,7 @@ public interface BookDataRepository {
 			                       AND BTRIM(y.times) ~ '^[0-9:+'']+$'
 			                       AND CAST(NULLIF(SUBSTRING(y.seq_key FROM '([0-9]+)$'), '') AS BIGINT) > p.ht
 			                       AND CAST(NULLIF(SUBSTRING(y.seq_key FROM '([0-9]+)$'), '') AS BIGINT) < p.fn)
-			  )
+			  ))
 			ORDER BY d.match_id, d.add_manual_flg DESC
 			""")
 	List<DataEntity> getFinData();

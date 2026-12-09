@@ -32,6 +32,23 @@ public interface CsvDetailManageRepository {
 	List<String> findUnfinishedCsvIds();
 
 	/**
+	 * 同じ試合の行の check_fin_flg と source_type（B018 の対象判定用。2026-12-09 追加）。行が無ければ空。
+	 */
+	@Select("""
+			SELECT check_fin_flg AS "checkFinFlg", source_type AS "sourceType"
+			FROM csv_detail_manage
+			WHERE data_category = #{dataCategory}
+			  AND season = #{season}
+			  AND home_team_name = #{homeTeamName}
+			  AND away_team_name = #{awayTeamName}
+			""")
+	List<java.util.Map<String, Object>> findFallbackGuard(
+			@Param("dataCategory") String dataCategory,
+			@Param("season") String season,
+			@Param("homeTeamName") String homeTeamName,
+			@Param("awayTeamName") String awayTeamName);
+
+	/**
 	 * 同じ試合の行の件数（check_fin_flg を問わない。B018 の対象外判定用。2026-11-25 追加）。
 	 * '0' = B011 の CSV が B006 の取り込み待ち、'1' = 反映済み。どちらでも B018 では反映しない。
 	 */
