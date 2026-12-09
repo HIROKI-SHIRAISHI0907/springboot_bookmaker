@@ -25,11 +25,15 @@ import dev.common.entity.FutureEntity;
  * 2026-11-21: シーズンが終わっても終了日は消さず season_end_flg を立てるようにしたので、終了日が無い＝判断できない扱いにした。
  * 例: コロンビア プリメーラ A（クラウスーラの終了日の後）の「クラウスーラ: クアルドラングラル」は登録しない。
  * 画面（web FuturesRepository の FUTURE_DATE_WHERE）と同じ考え方。
+ * <p>2026-12-09: 既定で使わない（b005.skip-out-of-season の既定を false）。シーズンの期間の外（プレーオフなど）の試合も
+ * 未来データに登録して取得を続け、管理画面の表示だけをシーズンの期間内に絞る（web AdminSeasonScope）。
+ * シーズンの期間が後から変わって期間内になったとき、データが取れているようにするため。
+ * 以前のように登録しないようにするときは b005.skip-out-of-season: true。</p>
  */
 @Component
 public class SeasonRangeChecker {
 
-	@Value("${b005.skip-out-of-season:true}")
+	@Value("${b005.skip-out-of-season:false}")
 	private boolean enabled;
 
 	@Autowired

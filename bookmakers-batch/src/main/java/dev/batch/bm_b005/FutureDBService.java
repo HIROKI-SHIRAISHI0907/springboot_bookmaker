@@ -77,7 +77,7 @@ public class FutureDBService {
 	 * <p>
 	 * 判定の順番:
 	 * 0. 延期中の試合で日時が変わっていれば future_master を上書きし、登録しない（rescheduled に積む）
-	 * 0-2. シーズン期間外（{@link SeasonRangeChecker}）は登録しない（2026-11-21）
+	 * 0-2. シーズン期間外（{@link SeasonRangeChecker}）は登録しない（2026-11-21。2026-12-09 から既定では判定しない＝期間外も登録する）
 	 * 1. game_link に含まれる mid= の値が一致するデータが既に存在する場合は登録しない（最優先）
 	 * 2. mid が取得できない場合のみ、従来通り home_team_name/away_team_name の一致で判定する（優先度を下げる）
 	 * あわせて、同一バッチ内に同じ mid が複数含まれる場合（同じ試合の重複スクレイピング）も
@@ -144,6 +144,7 @@ public class FutureDBService {
 			}
 
 			// シーズン期間外（国・リーグのシーズンの開始日〜終了日の外）は登録しない（2026-11-21）。
+			// 2026-12-09: 既定では判定しない（outOfSeason は常に null）。プレーオフなども登録して取得し、表示は管理画面で絞る
 			// CSV は登録後に他の行とまとめて削除される
 			String outSeason = season.outOfSeason(entity);
 			if (outSeason != null) {
