@@ -19,18 +19,27 @@ import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsDtos.ExtraStatsRe
 import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsDtos.RecordRow;
 import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsDtos.RedCardStats;
 import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsDtos.SegmentStats;
+import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsDtos.StatLine;
 import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsDtos.TeamExtraStats;
+import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsRepository.EndRow;
 import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsRepository.FinalRow;
 import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsRepository.Location;
 import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsRepository.SegmentRow;
+import dev.web.api.upcomingDetail.extraStats.UpcomingExtraStatsRepository.SnapshotRow;
 import dev.web.api.upcomingDetail.upcomingDetailDTO.TeamBadgeDTO;
 import lombok.extern.slf4j.Slf4j;
 
 /**
  * 試合予定の詳細の追加の統計（GET /v1/api/upcoming-detail/extra-stats。2026-12-13 追加・同日 順位とアイコンを追加）
  *
- * <p>統計 CSV から作った統計（B006）があるチームだけ出る。チームごとに、試合のリーグの最新シーズン
- * （無ければチームの最新のシーズン・リーグ）で集計し、同じリーグ・シーズンの全チームを同じように集計して順位を出す。</p>
+ * <p>元データの決め方（2026-12-13 追加。リーグごと。毎回判定するので、統計が消えれば終了済に戻る）</p>
+ * <ul>
+ *   <li>試合のリーグに統計 CSV から作った統計（team_match_final_stats）があれば統計だけを使う（終了済の試合からは作らない）。
+ *       チームの最新シーズンで集計し、同じリーグ・シーズンの全チームを同じように集計して順位を出す。</li>
+ *   <li>統計が無ければ終了済の試合（static_data）から作る。試合の一覧は順位表と同じ（StaticOverviewSource）、
+ *       最終の数値は「終了済」の行、時間帯はリアルタイムの各行のスコア・カードの増えた時刻から作る（BM_M004 と同じ区切り）。</li>
+ *   <li>どちらにもチームが無ければ、チームの最新の統計（別のリーグ）を使う。</li>
+ * </ul>
  * <ul>
  *   <li>時間帯別の得点・失点・イエローカード: team_time_segment_stats の 11 区分。前半（0-10〜41-45）・後半（46-50〜AT）の合計も。</li>
  *   <li>イエローカード: team_match_final_stats の yellow_card / opposite_yellow_card。</li>
@@ -66,6 +75,13 @@ public class UpcomingExtraStatsService {
 	static final double HALF_SHARE = 0.65;
 	static final int SITUATION_MIN_GAMES = 2;
 	static final int TRAVEL_MIN_GAMES = 3;
+
+	/** 時間帯（BM_M004 と同じ 11 区分） */
+	static final String[] SEGMENT_NAMES = { "0-10", "11-20", "21-30", "31-40", "41-45", "46-50", "51-60", "61-70", "71-80", "81-90", "AT" };
+
+	/** 元データ */
+	static final String SOURCE_STATS = "STATS";
+	static final String SOURCE_FINISHED = "FINISHED";
 
 	private final UpcomingExtraStatsRepository repository;
 
@@ -110,41 +126,223 @@ public class UpcomingExtraStatsService {
 		TeamExtraStats empty = new TeamExtraStats();
 		empty.setTeam(team);
 		try {
-			String[] s = country != null && league != null ? repository.findSeason(team, country, league) : null;
-			boolean other = false;
-			if (s == null) {
-				s = repository.findSeason(team, null, null);
-				other = s != null && (league == null || country == null
-						|| !norm(s[1]).equals(norm(country)) || !norm(s[2]).equals(norm(league)));
+			if (country != null && league != null) {
+				if (repository.hasLeagueStats(country, league)) {
+					// 統計 CSV から作った統計があるリーグは、統計だけを使う
+					String[] s = repository.findSeason(team, country, league);
+					if (s != null) {
+						TeamExtraStats d = statsLeague(s, leagues, loc).stats.get(norm(team));
+						if (d != null) {
+							return d;
+						}
+					}
+				} else {
+					// 統計が無いリーグは、終了済の試合から作る
+					TeamExtraStats d = finishedLeague(country, league, leagues, loc).stats.get(norm(team));
+					if (d != null) {
+						return d;
+					}
+				}
 			}
+			// 試合のリーグに無い（カップ戦など）→ チームの最新の統計
+			String[] s = repository.findSeason(team, null, null);
 			if (s == null) {
 				return empty;
 			}
-			String key = s[0] + "\t" + s[1] + "\t" + s[2];
-			LeagueData ld = leagues.get(key);
-			if (ld == null) {
-				ld = new LeagueData(s[0], s[1], s[2], repository.findLeagueFinals(s[0], s[1], s[2]),
-						repository.findLeagueSegments(s[0], s[1], s[2]));
-				try {
-					for (Location x : repository.findLocations(ld.teams())) {
-						loc.putIfAbsent(norm(x.team), x);
-					}
-				} catch (Exception e) {
-					log.warn("[UpcomingExtraStats] 本拠地を取れませんでした e={}", e.toString());
-				}
-				ld.build(loc);
-				leagues.put(key, ld);
-			}
-			TeamExtraStats d = ld.stats.get(norm(team));
+			TeamExtraStats d = statsLeague(s, leagues, loc).stats.get(norm(team));
 			if (d == null) {
 				return empty;
 			}
-			d.setOtherLeague(other);
+			d.setOtherLeague(league == null || country == null
+					|| !norm(s[1]).equals(norm(country)) || !norm(s[2]).equals(norm(league)));
 			return d;
 		} catch (Exception e) {
 			log.warn("[UpcomingExtraStats] 統計を取れませんでした team={} e={}", team, e.toString());
 			return empty;
 		}
+	}
+
+	/** 統計（STATS）のリーグ・シーズン */
+	private LeagueData statsLeague(String[] s, Map<String, LeagueData> leagues, Map<String, Location> loc) {
+		String key = SOURCE_STATS + "\t" + s[0] + "\t" + s[1] + "\t" + s[2];
+		LeagueData ld = leagues.get(key);
+		if (ld == null) {
+			ld = new LeagueData(SOURCE_STATS, s[0], s[1], s[2], repository.findLeagueFinals(s[0], s[1], s[2]),
+					repository.findLeagueSegments(s[0], s[1], s[2]));
+			loadLocations(ld, loc);
+			ld.build(loc);
+			leagues.put(key, ld);
+		}
+		return ld;
+	}
+
+	/** 終了済の試合（FINISHED）のリーグ */
+	private LeagueData finishedLeague(String country, String league, Map<String, LeagueData> leagues, Map<String, Location> loc) {
+		String key = SOURCE_FINISHED + "\t" + country + "\t" + league;
+		LeagueData ld = leagues.get(key);
+		if (ld == null) {
+			List<FinalRow> finals = repository.findFinishedMatches(country, league);
+			Set<String> ids = new LinkedHashSet<>();
+			for (FinalRow f : finals) {
+				if (f.matchId != null && !f.matchId.isBlank()) {
+					ids.add(f.matchId.trim());
+				}
+			}
+			applyEndRows(finals, repository.findFinishedEndRows(ids));
+			List<SegmentRow> segs = segmentsFromSnapshots(repository.findFinishedSnapshots(ids));
+			ld = new LeagueData(SOURCE_FINISHED, null, country, league, finals, segs);
+			loadLocations(ld, loc);
+			ld.build(loc);
+			leagues.put(key, ld);
+		}
+		return ld;
+	}
+
+	private void loadLocations(LeagueData ld, Map<String, Location> loc) {
+		try {
+			for (Location x : repository.findLocations(ld.teams())) {
+				loc.putIfAbsent(norm(x.team), x);
+			}
+		} catch (Exception e) {
+			log.warn("[UpcomingExtraStats] 本拠地を取れませんでした e={}", e.toString());
+		}
+	}
+
+	/** 終了済の行の数値を、チーム視点の行に入れる（EndRow.h / a の並びは Repository の説明どおり） */
+	static void applyEndRows(List<FinalRow> finals, List<EndRow> ends) {
+		Map<String, EndRow> byId = new HashMap<>();
+		for (EndRow e : ends) {
+			if (e.matchId != null) {
+				byId.put(e.matchId.trim(), e);
+			}
+		}
+		for (FinalRow f : finals) {
+			EndRow e = f.matchId == null ? null : byId.get(f.matchId.trim());
+			if (e == null) {
+				continue;
+			}
+			boolean home = "H".equals(f.ha);
+			Double[] me = home ? e.h : e.a;
+			Double[] op = home ? e.a : e.h;
+			f.yellow = me[0] == null ? 0 : (int) Math.round(me[0]);
+			f.oppositeYellow = op[0] == null ? 0 : (int) Math.round(op[0]);
+			f.redCard = me[1] == null ? 0 : (int) Math.round(me[1]);
+			f.oppositeRedCard = op[1] == null ? 0 : (int) Math.round(op[1]);
+			f.exp = me[2];
+			f.oppExp = op[2];
+			f.possession = me[3];
+			f.oppPossession = op[3];
+			f.shots = me[4];
+			f.oppShots = op[4];
+			f.shotsOn = me[5];
+			f.oppShotsOn = op[5];
+			f.bigChance = me[6];
+			f.oppBigChance = op[6];
+			f.corner = me[7];
+			f.oppCorner = op[7];
+			f.foul = me[8];
+			f.oppFoul = op[8];
+			f.offside = me.length > 9 ? me[9] : null;
+			f.oppOffside = op.length > 9 ? op[9] : null;
+			f.weather = e.weather;
+		}
+	}
+
+	/** 時刻の文字 → 時間帯（0〜10。読めなければ null）。BM_M004 と同じ考え方 */
+	static Integer segmentIndex(String times) {
+		if (times == null) {
+			return null;
+		}
+		String t = Normalizer.normalize(times.trim(), Normalizer.Form.NFKC);
+		if (t.equals("ハーフタイム") || t.equals("第一ハーフ")) {
+			return 4;
+		}
+		if (t.equals("終了済")) {
+			return 10;
+		}
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d+)\\s*(?:\\+\\s*(\\d+))?").matcher(t);
+		if (!m.find()) {
+			return null;
+		}
+		int min = Integer.parseInt(m.group(1));
+		boolean plus = m.group(2) != null;
+		if (min == 45 && plus) {
+			return 4;
+		}
+		if ((min == 90 && plus) || min > 90) {
+			return 10;
+		}
+		int[] ends = { 10, 20, 30, 40, 45, 50, 60, 70, 80, 90 };
+		for (int i = 0; i < ends.length; i++) {
+			if (min <= ends[i]) {
+				return i;
+			}
+		}
+		return 10;
+	}
+
+	/**
+	 * 終了済の試合のリアルタイムの行 → 時間帯別の行（チーム視点で 1 試合 2 × 11 行）。
+	 * 行の順にスコア・カードの累計の最大を見て、増えた分をその行の時間帯に入れる。時刻が読める行が 2 行未満の試合は作らない。
+	 */
+	static List<SegmentRow> segmentsFromSnapshots(List<SnapshotRow> rows) {
+		Map<String, List<SnapshotRow>> byMatch = new LinkedHashMap<>();
+		for (SnapshotRow r : rows) {
+			if (r.matchId != null) {
+				byMatch.computeIfAbsent(r.matchId.trim(), k -> new ArrayList<>()).add(r);
+			}
+		}
+		List<SegmentRow> out = new ArrayList<>();
+		for (Map.Entry<String, List<SnapshotRow>> e : byMatch.entrySet()) {
+			int[][] add = new int[11][6]; // hs, as, hy, ay, hr, ar
+			int[] max = new int[6];
+			int readable = 0;
+			String home = null;
+			String away = null;
+			for (SnapshotRow r : e.getValue()) {
+				Integer seg = segmentIndex(r.times);
+				if (seg == null) {
+					continue;
+				}
+				readable++;
+				if (r.home != null) {
+					home = r.home.trim();
+				}
+				if (r.away != null) {
+					away = r.away.trim();
+				}
+				Integer[] v = { r.homeScore, r.awayScore, r.homeYellow, r.awayYellow, r.homeRed, r.awayRed };
+				for (int k = 0; k < 6; k++) {
+					if (v[k] != null && v[k] > max[k]) {
+						add[seg][k] += v[k] - max[k];
+						max[k] = v[k];
+					}
+				}
+			}
+			if (readable < 2 || home == null || away == null) {
+				continue;
+			}
+			for (int seg = 0; seg < 11; seg++) {
+				out.add(seg(e.getKey(), home, away, "H", seg, add[seg][0], add[seg][1], add[seg][4], add[seg][2]));
+				out.add(seg(e.getKey(), away, home, "A", seg, add[seg][1], add[seg][0], add[seg][5], add[seg][3]));
+			}
+		}
+		return out;
+	}
+
+	private static SegmentRow seg(String mid, String team, String opp, String ha, int order, int gf, int ga, int red, int yellow) {
+		SegmentRow r = new SegmentRow();
+		r.matchId = mid;
+		r.team = team;
+		r.opponent = opp;
+		r.ha = ha;
+		r.order = order;
+		r.segment = SEGMENT_NAMES[order];
+		r.goalFor = gf;
+		r.goalAgainst = ga;
+		r.redCard = red;
+		r.yellowCard = yellow;
+		return r;
 	}
 
 	// =========================================================
@@ -153,6 +351,7 @@ public class UpcomingExtraStatsService {
 
 	/** リーグ・シーズンの全チームの集計と順位 */
 	static final class LeagueData {
+		final String source;
 		final String season;
 		final String country;
 		final String league;
@@ -161,7 +360,8 @@ public class UpcomingExtraStatsService {
 		/** norm(チーム) → 集計 */
 		final Map<String, TeamExtraStats> stats = new LinkedHashMap<>();
 
-		LeagueData(String season, String country, String league, List<FinalRow> finals, List<SegmentRow> segments) {
+		LeagueData(String source, String season, String country, String league, List<FinalRow> finals, List<SegmentRow> segments) {
+			this.source = source;
 			this.season = season;
 			this.country = country;
 			this.league = league;
@@ -202,6 +402,7 @@ public class UpcomingExtraStatsService {
 						segByTeam.getOrDefault(e.getKey(), new ArrayList<>()));
 				TeamExtraStats d = t.build(loc);
 				d.setSeason(season);
+				d.setSource(source);
 				d.setCountry(country);
 				d.setLeague(league);
 				d.setLeagueTeams(byTeam.size());
@@ -250,6 +451,23 @@ public class UpcomingExtraStatsService {
 			situationRank(all, d -> d.getOppRed());
 			rowRank(all, TeamExtraStats::getDistance);
 			rowRank(all, TeamExtraStats::getWeather);
+			rowRank(all, TeamExtraStats::getFlow);
+			ranks(all, d -> d.getFlowGames() > 0 ? (double) d.getComebackWins() / d.getFlowGames() : null, true, (d, r) -> d.setComebackWinsRank(r));
+			ranks(all, d -> d.getFlowGames() > 0 ? (double) d.getLeadsLost() / d.getFlowGames() : null, false, (d, r) -> d.setLeadsLostRank(r));
+			// スタッツ（自チーム: 多い順 / 相手: 少ない順）
+			Map<String, Map<TeamExtraStats, StatLine>> byKey = new LinkedHashMap<>();
+			for (TeamExtraStats d : all) {
+				for (StatLine l : d.getStatLines()) {
+					if (l.getGames() > 0) {
+						byKey.computeIfAbsent(l.getKey(), k -> new IdentityHashMap<>()).put(d, l);
+					}
+				}
+			}
+			for (Map<TeamExtraStats, StatLine> m : byKey.values()) {
+				List<TeamExtraStats> ts = new ArrayList<>(m.keySet());
+				ranks(ts, d -> m.get(d).getForValue(), true, (d, r) -> m.get(d).setForRank(r));
+				ranks(ts, d -> m.get(d).getAgainstValue(), false, (d, r) -> m.get(d).setAgainstRank(r));
+			}
 		}
 
 		private static void situationRank(List<TeamExtraStats> all, Function<TeamExtraStats, RedCardStats> get) {
@@ -367,6 +585,44 @@ public class UpcomingExtraStatsService {
 					b.add(new TeamBadgeDTO("FEW_CARDS", "カードが少ない", "GOOD", "規律", per + "（多い順でリーグ" + d.getYellowRank() + "位）"));
 				}
 			}
+			// 試合の流れ
+			for (RecordRow r : d.getFlow()) {
+				if ("SCORED_FIRST".equals(r.getBand()) && r.getGames() >= TRAVEL_MIN_GAMES && r.getGames() == r.getWin()) {
+					b.add(new TeamBadgeDTO("SCORED_FIRST_ALL_WIN", "先制すれば勝つ", "GOOD", "流れ",
+							String.format("先制した %d試合 %d勝%d分%d敗", r.getGames(), r.getWin(), r.getDraw(), r.getLose())));
+				} else if ("SCORED_FIRST".equals(r.getBand()) && r.getGames() >= TRAVEL_MIN_GAMES && r.getLose() == 0) {
+					b.add(new TeamBadgeDTO("SCORED_FIRST_UNBEATEN", "先制すれば負けない", "GOOD", "流れ",
+							String.format("先制した %d試合 %d勝%d分%d敗", r.getGames(), r.getWin(), r.getDraw(), r.getLose())));
+				}
+			}
+			if (d.getComebackWinsRank() != null && d.getComebackWinsRank() <= TOP && d.getComebackWins() >= 2) {
+				b.add(new TeamBadgeDTO("COMEBACK", "逆転勝ちが多い", "GOOD", "流れ",
+						"逆転勝ち " + d.getComebackWins() + "試合（リーグ" + d.getComebackWinsRank() + "位）"));
+			}
+			if (d.getLeadsLostRank() != null && d.getLeadsLostRank() > n - TOP && n > TOP * 2 && d.getLeadsLost() >= 2) {
+				b.add(new TeamBadgeDTO("LEAD_LOST", "リードを守れない", "BAD", "流れ",
+						"リードしたのに勝てなかった " + d.getLeadsLost() + "試合（少ない順でリーグ" + d.getLeadsLostRank() + "位）"));
+			}
+			// 決定力（得点 / 期待値）
+			for (StatLine l : d.getStatLines()) {
+				if ("exp".equals(l.getKey()) && l.getGames() >= FORM_MIN_GAMES && l.getForValue() != null && l.getForValue() > 0) {
+					double gpg = 0;
+					int g = 0;
+					for (FinalRow fr : finalsOf(d.getTeam())) {
+						if (fr.exp != null) {
+							gpg += fr.goalsFor;
+							g++;
+						}
+					}
+					double ratio = g > 0 ? (gpg / g) / l.getForValue() : 0;
+					String detail = String.format("得点 %.2f/試合・期待値 %.2f/試合", g > 0 ? gpg / g : 0, l.getForValue());
+					if (ratio >= 1.25) {
+						b.add(new TeamBadgeDTO("CLINICAL", "決定力が高い", "GOOD", "スタイル", detail));
+					} else if (ratio <= 0.75) {
+						b.add(new TeamBadgeDTO("WASTEFUL", "決定力に課題", "BAD", "スタイル", detail));
+					}
+				}
+			}
 			RedCardStats own = d.getOwnRed();
 			if (own != null && own.getGames() >= SITUATION_MIN_GAMES) {
 				double p = ppg(own.getWin(), own.getDraw(), own.getGames());
@@ -477,7 +733,118 @@ public class UpcomingExtraStatsService {
 			buildRed(d);
 			buildDistance(d, loc);
 			buildWeather(d);
+			buildStatLines(d);
+			buildFlow(d);
 			return d;
+		}
+
+		/** スタッツ（1 試合平均。値が分かった試合だけで割る） */
+		private void buildStatLines(TeamExtraStats d) {
+			addLine(d, "possession", "ボール支配率", "%", f -> f.possession, null);
+			addLine(d, "exp", "期待値（xG）", "", f -> f.exp, f -> f.oppExp);
+			addLine(d, "shots", "シュート", "本", f -> f.shots, f -> f.oppShots);
+			addLine(d, "shotsOn", "枠内シュート", "本", f -> f.shotsOn, f -> f.oppShotsOn);
+			addLine(d, "bigChance", "ビッグチャンス", "回", f -> f.bigChance, f -> f.oppBigChance);
+			addLine(d, "corner", "コーナーキック", "回", f -> f.corner, f -> f.oppCorner);
+			addLine(d, "foul", "ファウル", "回", f -> f.foul, f -> f.oppFoul);
+			addLine(d, "offside", "オフサイド", "回", f -> f.offside, f -> f.oppOffside);
+		}
+
+		private void addLine(TeamExtraStats d, String key, String label, String unit,
+				Function<FinalRow, Double> me, Function<FinalRow, Double> opp) {
+			double sm = 0;
+			double so = 0;
+			int n = 0;
+			int no = 0;
+			for (FinalRow f : finals) {
+				Double v = me.apply(f);
+				if (v != null) {
+					sm += v;
+					n++;
+				}
+				Double o = opp == null ? null : opp.apply(f);
+				if (o != null) {
+					so += o;
+					no++;
+				}
+			}
+			if (n == 0) {
+				return;
+			}
+			StatLine l = new StatLine();
+			l.setKey(key);
+			l.setLabel(label);
+			l.setUnit(unit);
+			l.setGames(n);
+			l.setForValue(sm / n);
+			l.setAgainstValue(no > 0 ? so / no : null);
+			d.getStatLines().add(l);
+		}
+
+		/** 試合の流れ（時間帯別のデータがある試合だけ） */
+		private void buildFlow(TeamExtraStats d) {
+			Map<String, List<SegmentRow>> byMatch = new LinkedHashMap<>();
+			for (SegmentRow r : segments) {
+				if (isSelf(r)) {
+					byMatch.computeIfAbsent(key(r.matchId, r.opponent, r.ha), k -> new ArrayList<>()).add(r);
+				}
+			}
+			Map<String, FinalRow> fin = new HashMap<>();
+			for (FinalRow f : finals) {
+				fin.put(key(f.matchId, f.versus, f.ha), f);
+			}
+			String[][] defs = { { "SCORED_FIRST", "先制した試合" }, { "CONCEDED_FIRST", "先制された試合" },
+					{ "LEAD_AT_HT", "前半をリードで終えた試合" }, { "DRAW_AT_HT", "前半を同点で終えた試合" }, { "TRAIL_AT_HT", "前半をリードされて終えた試合" } };
+			Map<String, RecordRow> rows = new LinkedHashMap<>();
+			for (String[] df : defs) {
+				RecordRow r = new RecordRow();
+				r.setBand(df[0]);
+				r.setLabel(df[1]);
+				rows.put(df[0], r);
+			}
+			int games = 0;
+			for (Map.Entry<String, List<SegmentRow>> e : byMatch.entrySet()) {
+				FinalRow f = fin.get(e.getKey());
+				if (f == null) {
+					continue;
+				}
+				games++;
+				List<SegmentRow> list = e.getValue();
+				list.sort((x, y) -> Integer.compare(x.order, y.order));
+				String first = null;
+				int gf = 0;
+				int ga = 0;
+				boolean led = false;
+				boolean trailed = false;
+				Integer htDiff = null;
+				for (SegmentRow r : list) {
+					if (first == null && (r.goalFor > 0 || r.goalAgainst > 0)) {
+						first = r.goalFor > 0 && r.goalAgainst == 0 ? "SCORED_FIRST"
+								: r.goalAgainst > 0 && r.goalFor == 0 ? "CONCEDED_FIRST" : "";
+					}
+					gf += r.goalFor;
+					ga += r.goalAgainst;
+					led |= gf > ga;
+					trailed |= gf < ga;
+					if (r.segment != null && FIRST_HALF.contains(r.segment.trim())) {
+						htDiff = gf - ga;
+					}
+				}
+				if (first != null && !first.isEmpty()) {
+					add(rows.get(first), f);
+				}
+				if (htDiff != null) {
+					add(rows.get(htDiff > 0 ? "LEAD_AT_HT" : htDiff < 0 ? "TRAIL_AT_HT" : "DRAW_AT_HT"), f);
+				}
+				if (trailed && "WIN".equals(f.result)) {
+					d.setComebackWins(d.getComebackWins() + 1);
+				}
+				if (led && !"WIN".equals(f.result)) {
+					d.setLeadsLost(d.getLeadsLost() + 1);
+				}
+			}
+			d.setFlowGames(games);
+			d.setFlow(new ArrayList<>(rows.values()));
 		}
 
 		/** 直近の調子 */

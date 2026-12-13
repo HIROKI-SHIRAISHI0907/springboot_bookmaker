@@ -38,6 +38,8 @@ public final class UpcomingExtraStatsDtos {
 		private String league;
 		/** 試合のリーグと別のリーグで集計した */
 		private boolean otherLeague;
+		/** 元データ（STATS = 統計 CSV から作った統計 / FINISHED = 終了済の試合から作った） */
+		private String source;
 		/** リーグのチーム数（順位の母数） */
 		private int leagueTeams;
 		/** 試合数（team_match_final_stats） */
@@ -77,8 +79,37 @@ public final class UpcomingExtraStatsDtos {
 		/** 天気別の成績 */
 		private List<RecordRow> weather = new ArrayList<>();
 
+		/** スタッツ（1 試合平均。支配率・期待値・シュートなど） */
+		private List<StatLine> statLines = new ArrayList<>();
+
+		/** 試合の流れ（先制した・された・前半リード・前半ビハインドの試合の成績） */
+		private List<RecordRow> flow = new ArrayList<>();
+		/** 流れが分かった試合（時間帯別のデータがある試合） */
+		private int flowGames;
+		/** 逆転勝ち（一度リードされて勝った）・リードを守れなかった（一度リードして勝てなかった） */
+		private int comebackWins;
+		private int leadsLost;
+		private Integer comebackWinsRank;
+		private Integer leadsLostRank;
+
 		/** この統計から作ったアイコン（上り調子・終盤に強い など） */
 		private List<TeamBadgeDTO> badges = new ArrayList<>();
+	}
+
+	/** スタッツ 1 行（自チーム / 相手の 1 試合平均と、リーグ順位） */
+	@Data
+	public static class StatLine {
+		private String key;
+		private String label;
+		/** 単位（%・本 など。画面の表示用） */
+		private String unit;
+		/** 値が分かった試合 */
+		private int games;
+		private Double forValue;
+		private Double againstValue;
+		/** 自チーム: 多い順 / 相手: 少ない順 */
+		private Integer forRank;
+		private Integer againstRank;
 	}
 
 	/** 時間帯 1 つ分 */
