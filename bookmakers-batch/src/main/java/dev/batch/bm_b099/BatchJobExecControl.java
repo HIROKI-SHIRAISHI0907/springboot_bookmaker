@@ -42,11 +42,16 @@ public class BatchJobExecControl implements JobExecControlIF {
      * ・batch_job_exec に INSERT（status=0）
      */
     @Override
-    @Transactional(transactionManager = "bmTxManager",
+    // 2026-12-15: batch_job_exec は master の DB（repository.master）にあるため、master のトランザクションにする。
+    //   bmTxManager だと各 SQL がその場で確定し、下のロックがすぐ外れて効かない。
+    @Transactional(transactionManager = "masterTxManager",
     propagation = Propagation.REQUIRES_NEW)
     public boolean jobStart(String jobId, String batchCd) {
     	final String METHOD_NAME = "jobStart";
     	try {
+    		// 2026-12-15: 同じ batch_cd の jobStart を順番にする（数える → INSERT の間に別のタスクが割り込まないように）
+    		batchJobExecRepository.lockBatchCd(batchCd);
+
     		// 2時間以上更新がないステータス:0/1をFAILEDへ落とす
             int cleaned = batchJobExecRepository.failStaleJobs(batchCd);
             if (cleaned > 0) {

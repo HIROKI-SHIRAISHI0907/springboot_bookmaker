@@ -43,6 +43,14 @@ public interface BatchJobExecRepository {
 			""")
 	int jobCountExec(@Param("batchCd") String batchCd);
 
+	/**
+	 * 同じ batch_cd の jobStart を順番にするロック（2026-12-15 追加）。
+	 * トランザクションのアドバイザリーロックなので、jobStart のトランザクションが終わる（COMMIT / ROLLBACK）と自動で外れる。
+	 * これが無いと、2 つのタスクがほぼ同時に jobStart したとき、どちらも「実行中 0 件」と数えて両方 INSERT していた（KK-03-1-11）。
+	 */
+	@Select("SELECT pg_advisory_xact_lock(hashtext('batch_job_exec:' || #{batchCd})::bigint) IS NULL")
+	Boolean lockBatchCd(@Param("batchCd") String batchCd);
+
 	@Update("""
 			    UPDATE
 			    	batch_job_exec

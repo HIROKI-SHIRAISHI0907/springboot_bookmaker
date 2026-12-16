@@ -207,14 +207,21 @@ public class SeasonDataWrapper {
 		// 国名抽出用
 		final String KEY_SEPARATOR = "-";
 
+		// 2026-12-15: 読んでから書き戻すまでの間に、シーズン取得・チーム取得が READFIN を付けて書いていたら
+		//   （If-Match で書けなかったら）読み直してマージし直す。以前は読んだ内容で上書きし、その READFIN が消えていた。
+		final int maxAttempts = 5;
+		for (int attempt = 1; ; attempt++) {
+		String readEtag = null;
+		boolean readFailed = false;
 		// 1) 既存S3上のb025_fin_season_data.jsonを取得
 		Map<String, String> mergedMap = new LinkedHashMap<>();
 		try {
-			List<String> existingKeys = s3Operator.listKeys(seasonFinBucket, s3Key);
-			boolean exists = existingKeys.stream().anyMatch(k -> k.equals(s3Key));
+			String[] existing = s3Operator.downloadTextWithEtag(seasonFinBucket, s3Key);
+			boolean exists = existing != null;
 
 			if (exists) {
-				String existingJson = s3Operator.downloadTextUtf8(seasonFinBucket, s3Key);
+				readEtag = existing[1];
+				String existingJson = existing[0];
 				if (existingJson != null && !existingJson.isBlank()) {
 					@SuppressWarnings("unchecked")
 					Map<String, String> existingMap = objectMapper.readValue(
@@ -234,6 +241,7 @@ public class SeasonDataWrapper {
 					MessageCdConst.MCD00099E_UNEXPECTED_EXCEPTION, e,
 					"既存 b025_fin_season_data.json の取得に失敗。マージをスキップ。");
 			mergedMap.clear();
+			readFailed = true;
 		}
 
 		// 2) 新規 countryLeagueMap を国別にグルーピング(リーグ名変更検出用)
@@ -397,7 +405,20 @@ public class SeasonDataWrapper {
 
 		// 5) ローカル出力 & S3アップロード
 		objectMapper.writerWithDefaultPrettyPrinter().writeValue(jsonFilePath.toFile(), mergedMap);
-		s3Operator.uploadFile(seasonFinBucket, s3Key, jsonFilePath);
+		if (readFailed) {
+			// 読めなかったときは以前どおり上書き（条件を付けると毎回失敗するため）
+			s3Operator.uploadFile(seasonFinBucket, s3Key, jsonFilePath);
+		} else if (!s3Operator.putTextIfMatch(seasonFinBucket, s3Key,
+				objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(mergedMap), readEtag)) {
+			if (attempt >= maxAttempts) {
+				throw new IllegalStateException("b025_fin_season_data.json の書き戻しが " + maxAttempts + " 回競合しました");
+			}
+			this.manageLoggerComponent.debugWarnLog(
+					PROJECT_NAME, CLASS_NAME, METHOD_NAME,
+					MessageCdConst.MCD00001I_BATCH_EXECUTION_GREEN_FIN,
+					"b025_fin_season_data.json を書き戻す間に別の処理が更新したため、読み直してマージし直します（" + attempt + "/" + maxAttempts + "）");
+			continue;
+		}
 
 		this.manageLoggerComponent.debugInfoLog(
 				PROJECT_NAME, CLASS_NAME, METHOD_NAME,
@@ -407,6 +428,8 @@ public class SeasonDataWrapper {
 						+ " / 更新: " + updatedCount
 						+ " / 保持: " + preservedCount
 						+ " / 削除: " + purgedCount + ")");
+		break;
+		}
 
 		// country-league の一覧を DTO に保持
 		List<String> countryLeagueList = list.stream()
