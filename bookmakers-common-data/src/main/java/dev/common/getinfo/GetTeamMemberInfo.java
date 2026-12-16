@@ -72,9 +72,12 @@ public class GetTeamMemberInfo {
 	/** LoggerFactory */
 	private static final Logger log = LoggerFactory.getLogger(GetTeamMemberInfo.class);
 
-	/** 取得バケット正規表現：teamMemberData_X.csv */
+	/**
+	 * 取得バケット正規表現：teamMemberData_X.csv / teamMemberData_<実行ID>_X.csv
+	 * <p>2026-12-15: スクレイパーが実行 ID を名前に入れるようになった（上書きし合わないように）。前の名前も読む。</p>
+	 */
 	private static final Pattern TEAM_MEMBER_SEQ =
-	        Pattern.compile("^teamMemberData_(\\d+)\\.csv$");
+	        Pattern.compile("^teamMemberData_(?:\\d{8}T\\d{6}-[0-9a-z]+_)?(\\d+)\\.csv$");
 
 	/** ヘッダのみのファイルを表す読み込み結果 */
 	private static final Object HEADER_ONLY = new Object();

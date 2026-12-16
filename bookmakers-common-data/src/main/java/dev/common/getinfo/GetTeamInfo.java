@@ -61,9 +61,13 @@ public class GetTeamInfo {
 	/** LoggerFactory */
 	private static final Logger log = LoggerFactory.getLogger(GetTeamInfo.class);
 
-	/** 取得バケット正規表現：teamData_X.csv */
+	/**
+	 * 取得バケット正規表現：teamData_X.csv / teamData_<実行ID>_X.csv
+	 * <p>2026-12-15: スクレイパーが実行 ID（例: 20261215T001200-1a2b3c）を名前に入れるようになった
+	 * （2 つの実行が同じ teamData_1.csv で上書きし合わないように）。前の名前も読む。</p>
+	 */
 	private static final Pattern TEAMDATA_SEQ_CSV =
-            Pattern.compile("^teamData_(\\d+)\\.csv$");
+            Pattern.compile("^teamData_(?:\\d{8}T\\d{6}-[0-9a-z]+_)?(\\d+)\\.csv$");
 
 	/** S3オペレーター */
 	@Autowired

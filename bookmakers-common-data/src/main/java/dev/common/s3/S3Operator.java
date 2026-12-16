@@ -309,7 +309,8 @@ public class S3Operator {
 			}
 			token = res.nextContinuationToken();
 		} while (token != null);
-		keys.sort(Comparator.comparingInt(k -> extractTeamSeq(k, matcher)));
+		// 2026-12-15: 実行 ID 入りの名前（teamMemberData_<実行ID>_N.csv）は、実行ごと（古い順）→ 連番の順
+		keys.sort(runThenSeqOrder(matcher));
 		return keys;
 	}
 
@@ -337,15 +338,99 @@ public class S3Operator {
 			token = res.nextContinuationToken();
 		} while (token != null);
 		// ✅ 連番(グループ1)の数値で昇順ソート
-		keys.sort(
-				Comparator.comparingInt((String k) -> extractTeamSeq(k, matcher))
-						.thenComparing(Comparator.naturalOrder()));
+		// 2026-12-15: 実行 ID 入りの名前（teamData_<実行ID>_N.csv）は、実行ごと（古い順）→ 連番の順
+		keys.sort(runThenSeqOrder(matcher));
 		return keys;
+	}
+
+	/**
+	 * 「連番より前の部分（実行 ID を含む）」の文字列順 → 連番の数値順 → キーの文字列順（2026-12-15 追加）。
+	 * <p>前の名前（teamData_3.csv）は連番より前が「teamData_」だけなので、実行 ID 入りより先に並ぶ。
+	 * 実行 ID は日時で始まるので、文字列順が古い順になる。</p>
+	 */
+	private static Comparator<String> runThenSeqOrder(Pattern matcher) {
+		return Comparator.comparing((String k) -> runPartOf(k, matcher))
+				.thenComparingInt(k -> seqOf(k, matcher))
+				.thenComparing(Comparator.naturalOrder());
+	}
+
+	/** matcher のグループ1（連番）より前の部分 */
+	private static String runPartOf(String key, Pattern matcher) {
+		Matcher m = matcher.matcher(key);
+		if (m.matches() && m.groupCount() >= 1 && m.start(1) >= 0) {
+			return key.substring(0, m.start(1));
+		}
+		return key;
+	}
+
+	/** matcher のグループ1（連番）。取れなければ従来の抜き出し方 */
+	private static int seqOf(String key, Pattern matcher) {
+		Matcher m = matcher.matcher(key);
+		if (m.matches() && m.groupCount() >= 1 && m.group(1) != null) {
+			try {
+				return Integer.parseInt(m.group(1));
+			} catch (NumberFormatException e) {
+				return Integer.MAX_VALUE;
+			}
+		}
+		return extractTeamSeq(key, matcher);
 	}
 
 	/**
 	 * S3のテキストファイルをUTF-8で文字列として読む
 	 */
+	/**
+	 * テキストと ETag を取得する（2026-12-15 追加）。無ければ null。
+	 * 戻り値は [0]=本文（UTF-8）、[1]=ETag。{@link #putTextIfMatch} と組にして、読んだ後に別の処理が書いていないときだけ書き戻す。
+	 */
+	public String[] downloadTextWithEtag(String bucket, String key) {
+		GetObjectRequest req = GetObjectRequest.builder().bucket(bucket).key(key).build();
+		try (ResponseInputStream<GetObjectResponse> in = s3.getObject(req);
+				BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+			String text = br.lines().collect(Collectors.joining("\n"));
+			return new String[] { text, in.response().eTag() };
+		} catch (NoSuchKeyException e) {
+			return null;
+		} catch (S3Exception e) {
+			if (e.statusCode() == 404) {
+				return null;
+			}
+			throw e;
+		} catch (IOException e) {
+			throw new RuntimeException("S3 text download failed. bucket=" + bucket + ", key=" + key, e);
+		}
+	}
+
+	/**
+	 * 読んだときから変わっていなければ書く（S3 の条件付き書き込み。2026-12-15 追加）。
+	 * <ul>
+	 *   <li>etag あり → If-Match: etag（読んだ後に別の処理が書いていたら書かない）</li>
+	 *   <li>etag なし（読んだときに無かった）→ If-None-Match: *（その間に別の処理が作っていたら書かない）</li>
+	 * </ul>
+	 * ヘッダーで渡すので SDK の版に依存しない。
+	 *
+	 * @return 書けたら true。別の処理が先に書いていたら false（読み直してやり直す）
+	 */
+	public boolean putTextIfMatch(String bucket, String key, String text, String etag) {
+		final String header = (etag == null || etag.isBlank()) ? "If-None-Match" : "If-Match";
+		final String value = (etag == null || etag.isBlank()) ? "*" : etag;
+		PutObjectRequest req = PutObjectRequest.builder()
+				.bucket(bucket)
+				.key(key)
+				.contentType("application/json; charset=utf-8")
+				.overrideConfiguration(o -> o.putHeader(header, value))
+				.build();
+		try {
+			s3.putObject(req, RequestBody.fromString(text, StandardCharsets.UTF_8));
+			return true;
+		} catch (S3Exception e) {
+			if (e.statusCode() == 412 || e.statusCode() == 409) {
+				return false;
+			}
+			throw e;
+		}
+	}
+
 	public String downloadTextUtf8(String bucket, String key) {
 		try (InputStream in = download(bucket, key);
 				BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
