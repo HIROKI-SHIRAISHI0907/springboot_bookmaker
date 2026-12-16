@@ -160,6 +160,14 @@ public class EcsScrapeTaskProgressService {
             res.setExitCd(exitCode);
         }
 
+        // 2026-12-15: 二重起動を防いで見送った（exit 3）タスクは SKIPPED として返す
+        if ("STOPPED".equals(task.lastStatus()) && exitCode != null
+                && exitCode == dev.web.batch.EcsScrapeTaskProgressWebService.SKIPPED_EXIT_CODE) {
+            res.setStatus("SKIPPED");
+            res.setMessage("別の実行が動いていたため見送りました（二重起動の防止）。動いている方の結果を確認してください");
+            return res;
+        }
+
         if (!"RUNNING".equals(task.lastStatus())) {
             res.setMessage("タスクは RUNNING ではありません: " + task.lastStatus());
             return res;

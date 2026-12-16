@@ -68,6 +68,11 @@ public class EcsScrapeTaskProgressWebService {
      * @param metadata メタデータ
      * @return progressId
      */
+    /**
+     * スクレイパーが二重起動を防いで見送ったときの終了コード（team_master_python/common/bm_run_lock.py の SKIP_EXIT_CODE。2026-12-15）
+     */
+    public static final int SKIPPED_EXIT_CODE = 3;
+
     public String insertStarted(String batchCd, String status, Map<String, Object> metadata) {
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         String progressId = ProcessKeyUtil.getMailSendKey();
@@ -216,7 +221,9 @@ public class EcsScrapeTaskProgressWebService {
         if (task.containers() != null && !task.containers().isEmpty()) {
             exitCode = task.containers().get(0).exitCode();
         }
-        String finalStatus = (exitCode != null && exitCode == 0) ? "SUCCESS" : "FAILED";
+        // 2026-12-15: スクレイパーが「別の実行が動いている」で見送ったとき（bm_run_lock の exit 3）は SKIPPED
+        String finalStatus = (exitCode != null && exitCode == 0) ? "SUCCESS"
+                : (exitCode != null && exitCode == SKIPPED_EXIT_CODE) ? "SKIPPED" : "FAILED";
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("completedBy", "completeLatestOpenRecord");
         metadata.put("batchCd", batchCd);

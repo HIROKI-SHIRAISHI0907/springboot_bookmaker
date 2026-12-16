@@ -1,0 +1,29 @@
+{
+  "groups": {
+    "web": {
+      "description": "管理画面・公開画面（ALB と web/front）。alb_toggle.sh と同じ",
+      "items": [
+        { "type": "alb" }
+      ]
+    },
+    "example-service": {
+      "description": "見本: 常駐の ECS サービスとそれ用のスケジュール。inventory の出力を貼って enabled を外す",
+      "enabled": false,
+      "items": [
+        { "type": "ecs", "cluster": "CLUSTER_NAME", "service": "SERVICE_NAME" },
+        { "type": "schedule", "name": "SCHEDULE_NAME", "group": "default" },
+        { "type": "rule", "name": "RULE_NAME" }
+      ]
+    },
+    "example-network": {
+      "description": "見本: VPC エンドポイント（Interface）・NAT ゲートウェイ・RDS",
+      "enabled": false,
+      "items": [
+        { "type": "vpce", "id": "vpce-xxxxxxxx" },
+        { "type": "nat", "id": "nat-xxxxxxxx" },
+        { "type": "rds", "id": "DB_INSTANCE_ID" },
+        { "type": "rds", "id": "AURORA_CLUSTER_ID", "cluster": true }
+      ]
+    }
+  }
+}

@@ -1,0 +1,197 @@
+{
+  "groups": {
+    "web": {
+      "description": "管理画面・公開画面（ALB と web/front）。alb_toggle.sh と同じ",
+      "items": [
+        {
+          "type": "alb"
+        }
+      ]
+    },
+    "pause": {
+      "description": "長くお休みするとき用: 全スケジュール無効化 → RDS 停止（down all には入らない。bash dev_toggle.sh down pause で明示的に）",
+      "enabled": false,
+      "items": [
+        {
+          "type": "schedule",
+          "name": "SeasonEndRecheck",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "delayPostponeRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "noScoreRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "EcsStallWatchdog",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "allLeagueRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "bmDetailDataRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "bmRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "preMatchRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "teamMemberRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "teamRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "bmFinOutputAutoPosses",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "bmOutputAutoPosses",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "statImportRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "TeamMemberAutoPosses",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "geograficAutoPosses",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "leagueCandidateNoticeRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "NextSeasonDataCheckJsonOutputs",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "NextSeasonDataReadJson",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "SeasonAutoPosses",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "bmFinRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "deleteDataRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "futureRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "statCsvRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "TeamAutoPosses",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "geograficMakeInputJson",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "seasonRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "fileUploadStatusAutoPosses",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "futureOutputAutoPosses",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "geograficRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "FinDataJsonOutputs",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "bmDetailDataAutoPosses",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "cup-schedule-runner-hourly",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "AutoSeasonHyphenUpdate",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "dataCategoryUpdate",
+          "group": "default"
+        },
+        {
+          "type": "schedule",
+          "name": "futureRescrapeRunEcsTask",
+          "group": "default"
+        },
+        {
+          "type": "rds",
+          "id": "bm-postgres"
+        }
+      ]
+    }
+  }
+}
