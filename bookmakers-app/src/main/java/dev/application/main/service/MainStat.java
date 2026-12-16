@@ -104,6 +104,13 @@ public class MainStat implements ServiceIF {
 	@Autowired
 	private CoreStat coreStat;
 
+	/** 2026-12-15: 同じ CSV を別の実行（画面の統計・5:00・4:00 の続き）と同時に取り込まないためのロック */
+	@Autowired
+	private dev.application.analyze.common.lock.StatImportLock statImportLock;
+
+	/** processKeyExclusive の戻り値: 別の実行がその CSV を取り込み中 */
+	private static final int KEY_BUSY = -2;
+
 	@Autowired
 	private DbRetryExecutor dbRetryExecutor;
 
@@ -152,11 +159,18 @@ public class MainStat implements ServiceIF {
 			int failed = 0;
 			int okCount = 0;
 			int seasonPending = 0;
+			int busy = 0;
 			for (String key : keys) {
 				process++;
 				int statResult;
 				try {
-					statResult = processKey(key);
+					statResult = processKeyExclusive(key);
+					if (statResult == KEY_BUSY) {
+						// 2026-12-15: 別の実行が取り込み中。終わればその実行が反映済み（check_fin_flg='1'）にするので飛ばす
+						busy++;
+						log.info("[MainStat] 別の実行がこの CSV を取り込み中のため飛ばします key={}", key);
+						continue;
+					}
 					okCount++;
 					// 前に失敗していた CSV が取り込めたら、未反映データ参照の行を自動解決
 					this.analyzeErrorRecorder.resolve(ERROR_BM, errorInfoOfKey(key));
@@ -199,7 +213,7 @@ public class MainStat implements ServiceIF {
 				reconcileErrors();
 			}
 
-			log.info("[MainStat] 終了 対象={}, 成功={}, 失敗={}, シーズン待ちで保留={}", keys.size(), okCount, failed, seasonPending);
+			log.info("[MainStat] 終了 対象={}, 成功={}, 失敗={}, シーズン待ちで保留={}, 別の実行が取り込み中={}", keys.size(), okCount, failed, seasonPending, busy);
 			return failed == 0 ? BatchResultConst.BATCH_OK : BatchResultConst.BATCH_ERR;
 
 		} catch (Exception e) {
@@ -281,6 +295,24 @@ public class MainStat implements ServiceIF {
 		log.info("[MainStat] process start key={}, category={}", key, oneMap.keySet());
 		// CoreStat は中で Stat ごとに再試行し、終わると oneMap を clear する（ここでは再試行しない）
 		return this.coreStat.execute(oneMap, false);
+	}
+
+	/**
+	 * CSV 1 本のロックを取ってから取り込む（2026-12-15 追加）。
+	 * <p>B006 が 2 つ同時に動いても（画面の統計と 5:00・4:00 の続きなど）、同じ CSV は片方だけが取り込む。
+	 * ロックを取った後、CoreStat が csv_detail_manage を読み直し、もう反映済み（check_fin_flg='1'）の試合は飛ばすため、
+	 * 先の実行が終えた CSV をもう一度取り込むこともない。</p>
+	 *
+	 * @return 取り込んだ試合数。別の実行が取り込み中なら {@link #KEY_BUSY}
+	 */
+	private int processKeyExclusive(String key) throws Exception {
+		try (dev.application.analyze.common.lock.StatImportLock.Handle lock =
+				this.statImportLock.tryLock(dev.application.analyze.common.lock.StatImportLock.NS_B006_CSV, key)) {
+			if (lock == null) {
+				return KEY_BUSY;
+			}
+			return processKey(key);
+		}
 	}
 
 	private void markSuccess(int seq) throws Exception {

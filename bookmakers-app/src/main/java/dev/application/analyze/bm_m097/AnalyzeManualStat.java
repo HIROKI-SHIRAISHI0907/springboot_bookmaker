@@ -68,6 +68,10 @@ public class AnalyzeManualStat {
 	@Autowired
 	private CoreStat coreStat;
 
+	/** 2026-12-15: B018 を同時に 2 つ動かさないためのロック */
+	@Autowired
+	private dev.application.analyze.common.lock.StatImportLock statImportLock;
+
 	/** csv_detail_manage のシーズンを試合日で決める（B011・CoreStat と同じ。2026-11-25） */
 	@Autowired
 	private MatchSeasonResolver matchSeasonResolver;
@@ -94,9 +98,33 @@ public class AnalyzeManualStat {
 	 * csv_detail_manage・analyze_manual_data に何も残らない一方で、各 Stat の保存（別トランザクション）は残っていた。
 	 * そのため毎日同じ試合を取り込み直し、加算型の BM_M003（team_monthly_score_summary）が二重・三重になり、
 	 * 例外の試合より後ろの試合（J3 の序盤など）はいつまでも取り込まれなかった。</p>
+	 * <p>2026-12-15: 別の実行（4:00 の続き・BM_JOB=B018 の手動）と同時に動かないよう、実行全体でロックを取る。
+	 * 取れなければ何もせず 0 を返す（未反映の試合は過去分も含めて全部対象なので、次の実行で拾われる）。</p>
 	 * @return
 	 */
 	public int manualStat() {
+		try (dev.application.analyze.common.lock.StatImportLock.Handle lock =
+				this.statImportLock.tryLock(dev.application.analyze.common.lock.StatImportLock.NS_B018, "B018")) {
+			if (lock == null) {
+				this.manageLoggerComponent.debugWarnLog(
+						PROJECT_NAME, CLASS_NAME, "manualStat",
+						MessageCdConst.MCD00004I_OTHER_EXECUTION_GREEN_FIN,
+						"別の B018 が実行中のため、今回は動かしません（次の実行で拾います）");
+				return 0;
+			}
+			return manualStatLocked();
+		} catch (java.sql.SQLException e) {
+			// ロックを取れない（DB に届かない）ときは今までどおり動かす
+			this.manageLoggerComponent.debugWarnLog(
+					PROJECT_NAME, CLASS_NAME, "manualStat",
+					MessageCdConst.MCD00004I_OTHER_EXECUTION_GREEN_FIN,
+					"ロックを取れないためそのまま動かします: " + e);
+			return manualStatLocked();
+		}
+	}
+
+	/** {@link #manualStat()} の本体（ロックを取った後） */
+	private int manualStatLocked() {
 		final String METHOD_NAME = "manualStat";
 
 		this.manageLoggerComponent.init(EXEC_MODE, null);
