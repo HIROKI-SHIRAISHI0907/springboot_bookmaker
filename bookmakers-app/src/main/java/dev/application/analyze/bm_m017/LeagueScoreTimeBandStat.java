@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import dev.application.analyze.common.error.AnalyzeFieldChecker;
 import dev.common.util.CountryLeagueParser;
 import dev.application.analyze.bm_m017.LeagueScoreTimeBandWriter.MatchKey;
-import dev.application.analyze.common.util.BookMakersCommonConst;
+import dev.common.constant.BookMakersCommonConst;
 import dev.application.analyze.interf.AnalyzeEntityIF;
 import dev.common.constant.MessageCdConst;
 import dev.common.entity.BookDataEntity;

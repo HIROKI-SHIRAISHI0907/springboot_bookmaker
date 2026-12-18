@@ -1,5 +1,7 @@
 package dev.application.analyze.common.service;
 
+
+import dev.db.common.support.LeagueNameAliasResolver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 

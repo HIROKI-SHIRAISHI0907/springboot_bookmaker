@@ -3,7 +3,7 @@ package dev.batch.bm_b017;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import dev.batch.common.AbstractJobBatchTemplate;
+import dev.db.common.batchjob.AbstractJobBatchTemplate;
 
 /**
  * 取るべきリーグ候補の通知バッチ（B017） 2026-11-21 追加

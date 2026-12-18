@@ -3,7 +3,7 @@ package dev.batch.bm_b015;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import dev.batch.common.AbstractJobBatchTemplate;
+import dev.db.common.batchjob.AbstractJobBatchTemplate;
 import dev.batch.repository.bm.FileUploadStatusBatchRepository;
 
 /**

@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 import dev.batch.b008repository.bm.OriginBookDataRepository;
 import dev.batch.b008repository.master.CountryLeagueMasterRepository;
 import dev.batch.b008repository.master.OriginFutureMasterRepository;
-import dev.batch.service.LeagueNameAliasResolver;
+import dev.db.common.support.LeagueNameAliasResolver;
 import dev.common.entity.CountryLeagueMasterEntity;
 
 /**

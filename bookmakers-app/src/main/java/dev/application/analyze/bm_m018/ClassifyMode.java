@@ -1,5 +1,7 @@
 package dev.application.analyze.bm_m018;
 
+
+import dev.common.constant.ClassifyScoreAIConst;
 import java.util.List;
 
 /**

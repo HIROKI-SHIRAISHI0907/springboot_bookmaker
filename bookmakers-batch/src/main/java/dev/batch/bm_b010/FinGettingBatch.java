@@ -8,7 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import dev.batch.common.AbstractJobBatchTemplate;
+import dev.db.common.batchjob.AbstractJobBatchTemplate;
 import dev.batch.repository.bm.EcsScrapeTaskProgressBatchRepository;
 import dev.common.constant.MessageCdConst;
 import dev.common.entity.DataEntity;

@@ -57,7 +57,7 @@ public class FutureDBService {
 
 	/** リーグ名の別名をそろえる（2026-12-04 追加。例: 「セリエ A ベターノ」→「セリエ A」） */
 	@Autowired
-	private dev.batch.service.LeagueNameAliasResolver leagueNameAliasResolver;
+	private dev.db.common.support.LeagueNameAliasResolver leagueNameAliasResolver;
 
 	/** ログ管理クラス */
 	@Autowired

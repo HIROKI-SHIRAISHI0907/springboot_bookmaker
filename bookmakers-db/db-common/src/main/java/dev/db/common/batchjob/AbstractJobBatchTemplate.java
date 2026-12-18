@@ -1,13 +1,12 @@
-package dev.batch.common;
+package dev.db.common.batchjob;
+
+// 2026-12-18 bookmakers-db（db-common）に移動。以前は複数のプロジェクトに同じものがあった
 
 import java.time.LocalDateTime;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 
-import dev.batch.interf.BatchIF;
-import dev.db.common.batchjob.JobExecControlIF;
-import dev.batch.util.JobIdUtil;
 import dev.common.constant.BatchConstant;
 import dev.common.logger.ManageLoggerComponent;
 import dev.common.util.DateOffsetDecisionUtil;

@@ -1,4 +1,6 @@
-package dev.batch.service;
+package dev.db.common.support;
+
+// 2026-12-18 bookmakers-db（db-common）に移動。以前は複数のプロジェクトに同じものがあった
 
 import java.nio.file.Files;
 import java.nio.file.Path;

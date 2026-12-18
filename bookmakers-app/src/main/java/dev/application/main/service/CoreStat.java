@@ -256,7 +256,7 @@ public class CoreStat implements StatIF {
 
 	/** 2026-12-08: 旧リーグ名（league_name_alias）を今の名前に読み替える */
 	@Autowired(required = false)
-	private dev.application.analyze.common.service.LeagueNameAliasResolver leagueNameAliasResolver;
+	private dev.db.common.support.LeagueNameAliasResolver leagueNameAliasResolver;
 
 	/**
 	 * 統計に渡すデータの「国: リーグ」を、別名（旧名）なら今の名前に読み替える（2026-12-08 追加）。

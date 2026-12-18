@@ -1,6 +1,6 @@
-package dev.application.batchjob.interf;
+package dev.db.common.batchjob;
 
-// 2026-11-20 bookmakers-batch（dev.batch.interf.BatchIF）から移動（B011 を統計用の bookmakers-app で動かすため）
+// 2026-12-18 bookmakers-db（db-common）に移動。以前は複数のプロジェクトに同じものがあった
 
 /**
  * バッチInterface

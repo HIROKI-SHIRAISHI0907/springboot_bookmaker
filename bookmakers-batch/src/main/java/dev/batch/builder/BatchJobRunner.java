@@ -8,7 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
 
-import dev.batch.interf.BatchIF;
+import dev.db.common.batchjob.BatchIF;
 import dev.common.constant.BatchConstant;
 import dev.common.constant.MessageCdConst;
 import dev.common.logger.ManageLoggerComponent;

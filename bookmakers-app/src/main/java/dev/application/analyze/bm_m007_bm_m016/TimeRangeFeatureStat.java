@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentMap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import dev.application.analyze.common.util.BookMakersCommonConst;
+import dev.common.constant.BookMakersCommonConst;
 import dev.application.analyze.interf.AnalyzeEntityIF;
 import dev.application.domain.repository.bm.TimeRangeFeatureAllLeagueRepository;
 import dev.application.domain.repository.bm.TimeRangeFeatureRepository;

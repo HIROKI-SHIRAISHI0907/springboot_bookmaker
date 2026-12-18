@@ -5,7 +5,7 @@ package dev.application.analyze.bm_b011;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import dev.application.batchjob.common.AbstractJobBatchTemplate;
+import dev.db.common.batchjob.AbstractJobBatchTemplate;
 
 @Service("B011")
 public class ExportCsvBatch extends AbstractJobBatchTemplate {

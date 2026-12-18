@@ -1,4 +1,6 @@
-package dev.batch.bm_b011;
+package dev.db.common.support;
+
+// 2026-12-18 bookmakers-db（db-common）に移動。以前は複数のプロジェクトに同じものがあった
 
 import java.util.Collections;
 import java.util.List;

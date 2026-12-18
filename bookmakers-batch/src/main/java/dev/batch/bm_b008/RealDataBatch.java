@@ -3,7 +3,7 @@ package dev.batch.bm_b008;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import dev.batch.common.AbstractJobBatchTemplate;
+import dev.db.common.batchjob.AbstractJobBatchTemplate;
 
 /**
  * B008 開催中データ（リアルタイムデータ）登録バッチ（2026-11-20 bookmakers-app から移動）

@@ -1,4 +1,6 @@
-package dev.application.analyze.common.service;
+package dev.db.common.support;
+
+// 2026-12-18 bookmakers-db（db-common）に移動。以前は複数のプロジェクトに同じものがあった
 
 import java.text.Normalizer;
 import java.util.ArrayList;
@@ -10,8 +12,8 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import dev.application.domain.repository.master.LeagueNameAliasRepository;
-import dev.application.domain.repository.master.LeagueNameAliasRepository.LeagueNameAliasRow;
+import dev.db.common.master.LeagueNameAliasRepository;
+import dev.db.common.master.LeagueNameAliasRepository.LeagueNameAliasRow;
 
 /**
  * 統計CSVのリーグ名を、いま使っている名前に読み替える（2026-12-08 追加）

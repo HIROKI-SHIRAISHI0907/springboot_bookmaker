@@ -1,4 +1,6 @@
-package dev.application.domain.repository.master;
+package dev.db.common.master;
+
+// 2026-12-18 bookmakers-db（db-common）に移動。以前は複数のプロジェクトに同じものがあった
 
 import java.util.List;
 

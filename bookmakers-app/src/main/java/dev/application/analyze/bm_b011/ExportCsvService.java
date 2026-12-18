@@ -1,5 +1,7 @@
 package dev.application.analyze.bm_b011;
 
+
+import dev.db.common.support.ReaderCurrentCsvInfoBean;
 // 2026-11-20 bookmakers-batch（dev.batch.bm_b011.ExportCsvService）から移動（B011 を統計用の bookmakers-app で動かすため）
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -38,8 +40,8 @@ import dev.application.domain.repository.bm.b011.BookCsvDataRepository;
 import dev.application.domain.repository.bm.b011.BookCsvDetailManageRepository;
 import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
 import dev.application.domain.repository.master.b011.ExportFutureMasterRepository;
-import dev.application.batchjob.service.CsvFileNameService;
-import dev.application.batchjob.service.FileExistsService;
+import dev.db.common.support.CsvFileNameService;
+import dev.db.common.support.FileExistsService;
 import dev.common.config.PathConfig;
 import dev.common.constant.BookMakersCommonConst;
 import dev.common.constant.MessageCdConst;

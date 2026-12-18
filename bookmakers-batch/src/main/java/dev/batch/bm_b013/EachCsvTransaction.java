@@ -27,10 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import dev.batch.bm_b011.ReaderCurrentCsvInfoBean;
+import dev.db.common.support.ReaderCurrentCsvInfoBean;
 import dev.batch.repository.bm.CsvDetailManageBatchRepository;
-import dev.batch.service.CsvFileNameService;
-import dev.batch.service.FileExistsService;
+import dev.db.common.support.CsvFileNameService;
+import dev.db.common.support.FileExistsService;
 import dev.common.config.PathConfig;
 import dev.common.constant.MessageCdConst;
 import dev.common.entity.CsvDetailManageEntity;
