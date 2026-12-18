@@ -11,8 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import dev.batch.repository.bm.AnalyzeErrorMatchBatchRepository;
-import dev.batch.repository.bm.SeqCounterBatchRepository;
+import dev.db.common.bm.AnalyzeErrorMatchBatchRepository;
+import dev.db.common.bm.SeqCounterBatchRepository;
 import dev.common.error.AnalyzeErrorMatchEntity;
 
 /**

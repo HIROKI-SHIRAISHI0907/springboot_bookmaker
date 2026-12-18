@@ -7,7 +7,7 @@ import java.time.LocalDate;
 
 import dev.application.analyze.interf.SeasonResolverIF;
 import dev.application.domain.repository.master.CountryLeagueSeasonMasterRepository;
-import dev.application.domain.repository.master.b011.CountryLeagueSeasonMasterBatchRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
 import dev.common.entity.CountryLeagueSeasonMasterEntity;
 
 /**

@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import dev.application.domain.repository.bm.b011.BookCsvDataRepository;
-import dev.application.domain.repository.master.b011.CountryLeagueSeasonMasterBatchRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
 import dev.common.entity.CountryLeagueSeasonMasterEntity;
 import dev.common.util.ExecuteMainUtil;
 import lombok.extern.slf4j.Slf4j;

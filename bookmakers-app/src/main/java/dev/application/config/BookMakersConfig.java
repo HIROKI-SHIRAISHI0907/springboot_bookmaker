@@ -40,15 +40,18 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
         "dev.common.copy",
         "dev.common.convertcsvandread",
         "dev.common.readfile",
-        "dev.common.logger"
+        "dev.common.logger",
+        // 2026-12-18: bookmakers-db（共通・統計用）
+        "dev.db.common",
+        "dev.db.stat"
 })
 @MapperScans({
         @MapperScan(
-                basePackages = "dev.application.domain.repository.bm",
+                basePackages = { "dev.application.domain.repository.bm", "dev.db.common.bm", "dev.db.stat.bm" },
                 sqlSessionTemplateRef = "bmSqlSessionTemplate"
         ),
         @MapperScan(
-                basePackages = "dev.application.domain.repository.master",
+                basePackages = { "dev.application.domain.repository.master", "dev.db.common.master", "dev.db.stat.master" },
                 sqlSessionTemplateRef = "masterSqlSessionTemplate"
         )
 })

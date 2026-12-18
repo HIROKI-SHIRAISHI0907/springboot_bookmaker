@@ -4,6 +4,11 @@ WORKDIR /workspace
 
 COPY bookmakers-parents/pom.xml bookmakers-parents/pom.xml
 COPY bookmakers-common-data/pom.xml bookmakers-common-data/pom.xml
+COPY bookmakers-db/pom.xml bookmakers-db/pom.xml
+COPY bookmakers-db/db-common/pom.xml bookmakers-db/db-common/pom.xml
+COPY bookmakers-db/db-batch/pom.xml bookmakers-db/db-batch/pom.xml
+COPY bookmakers-db/db-stat/pom.xml bookmakers-db/db-stat/pom.xml
+COPY bookmakers-db/db-web/pom.xml bookmakers-db/db-web/pom.xml
 COPY bookmakers-batch/pom.xml bookmakers-batch/pom.xml
 COPY bookmakers-web/pom.xml bookmakers-web/pom.xml
 COPY bookmakers-app/pom.xml bookmakers-app/pom.xml
@@ -13,6 +18,7 @@ RUN --mount=type=cache,target=/root/.m2 \
 
 COPY bookmakers-parents/ bookmakers-parents/
 COPY bookmakers-common-data/ bookmakers-common-data/
+COPY bookmakers-db/ bookmakers-db/
 COPY bookmakers-batch/ bookmakers-batch/
 COPY bookmakers-web/ bookmakers-web/
 COPY bookmakers-app/ bookmakers-app/

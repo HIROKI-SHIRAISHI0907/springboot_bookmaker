@@ -45,6 +45,17 @@
 			<artifactId>bookmakers-common-data</artifactId>
 			<version>0.0.1-SNAPSHOT</version>
 		</dependency>
+		<!-- 2026-12-18: DB のクラスをまとめたプロジェクト（bookmakers-db） -->
+		<dependency>
+			<groupId>dev.parent</groupId>
+			<artifactId>bookmakers-db-common</artifactId>
+			<version>0.0.1-SNAPSHOT</version>
+		</dependency>
+		<dependency>
+			<groupId>dev.parent</groupId>
+			<artifactId>bookmakers-db-batch</artifactId>
+			<version>0.0.1-SNAPSHOT</version>
+		</dependency>
 
 		<dependency>
 			<groupId>com.h2database</groupId>

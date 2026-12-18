@@ -18,8 +18,8 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.jdbc.SqlConfig;
 
 import dev.batch.common.BatchExecutionHistoryService;
-import dev.batch.interf.JobExecControlIF;
-import dev.batch.repository.master.BatchJobExecRepository;
+import dev.db.common.batchjob.JobExecControlIF;
+import dev.db.common.master.BatchJobExecRepository;
 import dev.batch.repository.master.InitialMasterCsvRepository;
 import dev.common.config.PathConfig;
 import dev.common.constant.MasterNameConstant;

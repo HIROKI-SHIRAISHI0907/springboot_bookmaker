@@ -12,7 +12,7 @@ import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import dev.application.domain.repository.master.b011.StatSizeFinalizeMasterRepository;
+import dev.db.common.master.StatSizeFinalizeMasterRepository;
 import dev.common.constant.BookMakersCommonConst;
 import dev.common.entity.DataEntity;
 import dev.common.entity.StatSizeFinalizeEntity;

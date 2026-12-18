@@ -10,8 +10,8 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
-import dev.batch.bm_b008.service.DataCategoryDTO;
-import dev.batch.bm_b008.service.SeqKeyDTO;
+import dev.db.common.dto.DataCategoryDTO;
+import dev.db.common.dto.SeqKeyDTO;
 import dev.common.entity.DataEntity;
 
 /**

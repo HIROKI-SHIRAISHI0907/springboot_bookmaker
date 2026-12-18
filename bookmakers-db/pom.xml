@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  bookmakers-db（2026-12-18 追加）
+  DB を参照・更新するクラス（エンティティ・マッパー・参照用の部品）をまとめるプロジェクト。
+  同じマッパーを複数のプロジェクトに作り、片方だけ直してバグになるのを防ぐ。
+
+  モジュール（用途ごと。各アプリは db-common ＋ 自分の用途のモジュールだけに依存する）
+    db-common : 2 つ以上の用途で使うもの（batch_job_exec など）
+    db-batch  : バッチ用（bookmakers-batch だけが使う）
+    db-stat   : 統計用（bookmakers-app だけが使う）
+    db-web    : バックエンド用（bookmakers-web だけが使う）
+
+  ルール
+    ・最初は用途別のモジュールに置き、2 つ目の用途で必要になったら db-common に移す（コピーしない）
+    ・パッケージは「用途 × DB」: dev.db.<common|batch|stat|web>.<bm|master>
+      各アプリは bm を bmSqlSessionTemplate、master を masterSqlSessionTemplate で読み込む
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>dev.parent</groupId>
+		<artifactId>bookmakers-parents</artifactId>
+		<version>0.0.1-SNAPSHOT</version>
+		<relativePath>../bookmakers-parents/pom.xml</relativePath>
+	</parent>
+
+	<artifactId>bookmakers-db</artifactId>
+	<packaging>pom</packaging>
+	<name>bookmakers-db</name>
+
+	<modules>
+		<module>db-common</module>
+		<module>db-batch</module>
+		<module>db-stat</module>
+		<module>db-web</module>
+	</modules>
+
+	<dependencies>
+		<!-- ロガー・MetaEntity など（common-data） -->
+		<dependency>
+			<groupId>dev.parent</groupId>
+			<artifactId>bookmakers-common-data</artifactId>
+			<version>0.0.1-SNAPSHOT</version>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework</groupId>
+			<artifactId>spring-tx</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework</groupId>
+			<artifactId>spring-jdbc</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.mybatis.spring.boot</groupId>
+			<artifactId>mybatis-spring-boot-starter</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.projectlombok</groupId>
+			<artifactId>lombok</artifactId>
+			<scope>provided</scope>
+		</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+			</plugin>
+		</plugins>
+	</build>
+</project>

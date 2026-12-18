@@ -23,7 +23,7 @@ import com.fasterxml.jackson.databind.DatabindException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import dev.batch.interf.FinGettingEntityIF;
-import dev.batch.repository.bm.BookDataRepository;
+import dev.db.common.bm.BookDataRepository;
 import dev.common.config.PathConfig;
 import dev.common.constant.BookMakersCommonConst;
 import dev.common.constant.MessageCdConst;

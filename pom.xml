@@ -12,6 +12,7 @@
   <modules>
     <module>bookmakers-parents</module>
     <module>bookmakers-common-data</module>
+    <module>bookmakers-db</module>
     <module>bookmakers-batch</module>
     <module>bookmakers-web</module>
     <module>bookmakers-app</module>

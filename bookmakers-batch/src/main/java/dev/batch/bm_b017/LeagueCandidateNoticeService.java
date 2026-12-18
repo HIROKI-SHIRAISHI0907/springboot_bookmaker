@@ -20,7 +20,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import dev.batch.repository.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.master.CountryLeagueMasterBatchRepository;
 import dev.common.config.PathConfig;
 import dev.common.entity.CountryLeagueMasterEntity;
 import dev.common.mail.SmtpMailSender;

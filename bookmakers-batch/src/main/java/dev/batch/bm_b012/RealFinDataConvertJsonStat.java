@@ -1,5 +1,7 @@
 package dev.batch.bm_b012;
 
+
+import dev.db.common.dto.TeamPair;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -25,8 +27,8 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import dev.batch.bm_b010.SeqKeyDTO;
-import dev.batch.repository.bm.BookDataRepository;
+import dev.db.common.dto.SeqKeyDTO;
+import dev.db.common.bm.BookDataRepository;
 import dev.batch.repository.bm.FetchRequestStatusBatchRepository;
 import dev.batch.repository.bm.MatchDetailBatchRepository;
 import dev.batch.repository.master.FutureMasterRepository;

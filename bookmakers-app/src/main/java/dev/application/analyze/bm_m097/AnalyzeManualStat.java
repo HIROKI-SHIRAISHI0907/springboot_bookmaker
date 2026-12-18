@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import dev.application.analyze.common.service.MatchSeasonResolver;
 import dev.application.domain.repository.bm.AnalyzeManualRepository;
-import dev.application.domain.repository.bm.BookDataRepository;
+import dev.db.common.bm.BookDataRepository;
 import dev.application.domain.repository.bm.CsvDetailManageRepository;
 import dev.application.domain.repository.master.CountryLeagueSeasonMasterRepository;
 import dev.application.main.service.CoreStat;

@@ -21,7 +21,8 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
  * - MapperScan で bmSqlSessionTemplate を強制使用
  */
 @Configuration
-@MapperScan(basePackages = "dev.batch.repository.bm", sqlSessionTemplateRef = "bmSqlSessionTemplate")
+// 2026-12-18: bookmakers-db の bm（共通・バッチ用）も読み込む
+@MapperScan(basePackages = { "dev.batch.repository.bm", "dev.db.common.bm", "dev.db.batch.bm" }, sqlSessionTemplateRef = "bmSqlSessionTemplate")
 public class BmMyBatisConfig {
 	@Bean(name = "bmDataSourceProperties")
 	@ConfigurationProperties(prefix = "spring.datasource.bm")

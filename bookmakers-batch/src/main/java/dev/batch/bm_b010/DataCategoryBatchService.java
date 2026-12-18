@@ -1,5 +1,7 @@
 package dev.batch.bm_b010;
 
+
+import dev.db.common.dto.DataCategoryDTO;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -10,8 +12,8 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import dev.batch.repository.bm.BookDataRepository;
-import dev.batch.repository.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.bm.BookDataRepository;
+import dev.db.common.master.CountryLeagueMasterBatchRepository;
 import dev.batch.repository.master.FutureMasterRepository;
 import dev.common.entity.CountryLeagueMasterEntity;
 

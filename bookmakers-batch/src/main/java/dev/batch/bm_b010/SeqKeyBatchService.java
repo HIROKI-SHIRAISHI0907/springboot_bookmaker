@@ -1,5 +1,7 @@
 package dev.batch.bm_b010;
 
+
+import dev.db.common.dto.SeqKeyDTO;
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -9,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 import com.amazonaws.util.StringUtils;
 
-import dev.batch.repository.bm.BookDataRepository;
+import dev.db.common.bm.BookDataRepository;
 
 /**
  * seq_key発番処理

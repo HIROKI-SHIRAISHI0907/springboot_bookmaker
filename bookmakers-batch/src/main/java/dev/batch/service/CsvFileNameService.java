@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
 
-import dev.batch.repository.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.master.CountryLeagueMasterBatchRepository;
 import dev.common.entity.CountryLeagueMasterEntity;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;

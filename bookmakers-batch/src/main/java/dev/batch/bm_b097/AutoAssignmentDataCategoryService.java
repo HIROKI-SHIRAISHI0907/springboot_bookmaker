@@ -1,5 +1,7 @@
 package dev.batch.bm_b097;
 
+
+import dev.db.common.dto.NoRoundMatch;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -9,7 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import dev.batch.b008repository.master.OriginFutureMasterRepository;
-import dev.batch.repository.bm.BookDataRepository;
+import dev.db.common.bm.BookDataRepository;
 import dev.batch.repository.master.FutureMasterRepository;
 import dev.common.constant.MessageCdConst;
 import dev.common.entity.FutureEntity;

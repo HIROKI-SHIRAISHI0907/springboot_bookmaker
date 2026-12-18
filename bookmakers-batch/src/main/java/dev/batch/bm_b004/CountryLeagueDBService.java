@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import dev.batch.constant.FlgConstant;
-import dev.batch.repository.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.master.CountryLeagueMasterBatchRepository;
 import dev.batch.repository.master.InitialMasterCsvRepository;
 import dev.common.constant.MasterNameConstant;
 import dev.common.constant.MessageCdConst;

@@ -6,7 +6,7 @@ import java.time.LocalDateTime;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import dev.batch.repository.bm.ExecutionHistoryBatchRepository;
+import dev.db.common.bm.ExecutionHistoryBatchRepository;
 import dev.common.entity.ExecutionHistoryRecordEntity;
 
 /**

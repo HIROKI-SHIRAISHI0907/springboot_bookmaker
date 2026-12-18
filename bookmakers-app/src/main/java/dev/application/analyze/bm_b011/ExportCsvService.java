@@ -36,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import dev.application.domain.repository.bm.b011.BookCsvDataRepository;
 import dev.application.domain.repository.bm.b011.BookCsvDetailManageRepository;
-import dev.application.domain.repository.master.b011.CountryLeagueSeasonMasterBatchRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
 import dev.application.domain.repository.master.b011.ExportFutureMasterRepository;
 import dev.application.batchjob.service.CsvFileNameService;
 import dev.application.batchjob.service.FileExistsService;

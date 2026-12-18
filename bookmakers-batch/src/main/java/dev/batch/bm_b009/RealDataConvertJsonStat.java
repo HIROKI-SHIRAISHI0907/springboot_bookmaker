@@ -25,7 +25,7 @@ import com.fasterxml.jackson.databind.DatabindException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import dev.batch.repository.master.AllLeagueMasterBatchRepository;
-import dev.batch.repository.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.master.CountryLeagueMasterBatchRepository;
 import dev.common.config.PathConfig;
 import dev.common.constant.MessageCdConst;
 import dev.common.entity.AllLeagueMasterEntity;

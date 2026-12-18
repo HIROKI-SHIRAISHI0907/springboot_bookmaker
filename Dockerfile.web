@@ -5,6 +5,11 @@ WORKDIR /workspace
 # まず POM だけ（キャッシュ効かせる）
 COPY bookmakers-parents/pom.xml bookmakers-parents/pom.xml
 COPY bookmakers-common-data/pom.xml bookmakers-common-data/pom.xml
+COPY bookmakers-db/pom.xml bookmakers-db/pom.xml
+COPY bookmakers-db/db-common/pom.xml bookmakers-db/db-common/pom.xml
+COPY bookmakers-db/db-batch/pom.xml bookmakers-db/db-batch/pom.xml
+COPY bookmakers-db/db-stat/pom.xml bookmakers-db/db-stat/pom.xml
+COPY bookmakers-db/db-web/pom.xml bookmakers-db/db-web/pom.xml
 COPY bookmakers-web/pom.xml bookmakers-web/pom.xml
 
 # 親POMを modules 無視でローカルinstall
@@ -13,11 +18,14 @@ RUN --mount=type=cache,target=/root/.m2 \
 
 # ソース投入
 COPY bookmakers-common-data/ bookmakers-common-data/
+# 2026-12-18: DB のクラスをまとめたプロジェクト
+COPY bookmakers-db/ bookmakers-db/
 COPY bookmakers-web/ bookmakers-web/
 
 # common-data → web
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -f bookmakers-common-data/pom.xml -DskipTests -Dmaven.test.skip=true clean install && \
+    mvn -f bookmakers-db/pom.xml -DskipTests -Dmaven.test.skip=true clean install && \
     mvn -f bookmakers-web/pom.xml -DskipTests -Dmaven.test.skip=true clean package
 
 FROM eclipse-temurin:21-jre

@@ -17,7 +17,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import dev.batch.repository.master.CountryLeagueSeasonMasterBatchRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
 import dev.batch.repository.master.InitialMasterCsvRepository;
 import dev.common.constant.MasterNameConstant;
 import dev.common.entity.CountryLeagueSeasonMasterEntity;

@@ -6,7 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 
 import dev.batch.interf.BatchIF;
-import dev.batch.interf.JobExecControlIF;
+import dev.db.common.batchjob.JobExecControlIF;
 import dev.batch.util.JobIdUtil;
 import dev.common.constant.BatchConstant;
 import dev.common.logger.ManageLoggerComponent;

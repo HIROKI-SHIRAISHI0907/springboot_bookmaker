@@ -1,15 +1,17 @@
 package dev.batch.bm_b095;
 
+
+import dev.db.common.batchjob.StatusPair;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import dev.batch.bm_b015.FileUploadBatchConst;
-import dev.batch.constant.BatchStatusConstant;
+import dev.db.common.batchjob.BatchStatusConstant;
 import dev.batch.repository.bm.FileUploadStatusBatchRepository;
 import dev.batch.repository.bm.MailSendBatchRepository;
-import dev.batch.repository.master.BatchJobExecRepository;
+import dev.db.common.master.BatchJobExecRepository;
 import dev.common.constant.MessageCdConst;
 import dev.common.logger.ManageLoggerComponent;
 

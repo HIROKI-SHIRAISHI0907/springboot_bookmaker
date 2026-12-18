@@ -1,5 +1,7 @@
 package dev.batch.bm_b008.service;
 
+
+import dev.db.common.dto.SeqKeyDTO;
 // 2026-11-20 bookmakers-app（dev.application.main.service.SeqKeyService）から移動（B008 を bookmakers-batch で動かすため）
 
 import java.security.SecureRandom;

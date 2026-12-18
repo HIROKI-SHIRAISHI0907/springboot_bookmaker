@@ -22,7 +22,10 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
  */
 @Configuration
 @MapperScan(basePackages = {
-		"dev.batch.repository.master"
+		"dev.batch.repository.master",
+		// 2026-12-18: bookmakers-db の master（共通・バッチ用）
+		"dev.db.common.master",
+		"dev.db.batch.master"
 }, sqlSessionTemplateRef = "masterSqlSessionTemplate")
 public class MasterMyBatisConfig {
 

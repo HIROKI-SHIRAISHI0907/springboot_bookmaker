@@ -126,6 +126,17 @@
 			<artifactId>bookmakers-common-data</artifactId>
 			<version>0.0.1-SNAPSHOT</version>
 		</dependency>
+		<!-- 2026-12-18: DB のクラスをまとめたプロジェクト（bookmakers-db） -->
+		<dependency>
+			<groupId>dev.parent</groupId>
+			<artifactId>bookmakers-db-common</artifactId>
+			<version>0.0.1-SNAPSHOT</version>
+		</dependency>
+		<dependency>
+			<groupId>dev.parent</groupId>
+			<artifactId>bookmakers-db-web</artifactId>
+			<version>0.0.1-SNAPSHOT</version>
+		</dependency>
 
 		<!-- Google 認証用 -->
 		<dependency>
