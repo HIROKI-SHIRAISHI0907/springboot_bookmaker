@@ -1,1 +1,4 @@
 /.metadata/
+
+# 2026-12-18: Maven のビルド結果（bookmakers-db などのモジュール）はコミットしない
+target/
