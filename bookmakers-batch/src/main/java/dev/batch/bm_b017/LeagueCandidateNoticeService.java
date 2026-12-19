@@ -20,7 +20,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import dev.db.common.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.master.CountryLeagueMasterRepository;
 import dev.common.config.PathConfig;
 import dev.common.entity.CountryLeagueMasterEntity;
 import dev.common.mail.SmtpMailSender;
@@ -63,7 +63,7 @@ public class LeagueCandidateNoticeService {
 	private PathConfig config;
 
 	@Autowired
-	private CountryLeagueMasterBatchRepository countryLeagueMasterBatchRepository;
+	private CountryLeagueMasterRepository countryLeagueMasterBatchRepository;
 
 	@Autowired
 	private SmtpMailSender smtpMailSender;

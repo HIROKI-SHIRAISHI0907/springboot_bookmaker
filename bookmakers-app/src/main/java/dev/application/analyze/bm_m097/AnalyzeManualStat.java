@@ -18,7 +18,7 @@ import dev.application.analyze.common.service.MatchSeasonResolver;
 import dev.application.domain.repository.bm.AnalyzeManualRepository;
 import dev.db.common.bm.BookDataRepository;
 import dev.application.domain.repository.bm.CsvDetailManageRepository;
-import dev.application.domain.repository.master.CountryLeagueSeasonMasterRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterRepository;
 import dev.application.main.service.CoreStat;
 import dev.common.constant.BookMakersCommonConst;
 import dev.common.constant.MessageCdConst;

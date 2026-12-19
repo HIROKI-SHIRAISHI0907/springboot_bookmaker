@@ -29,7 +29,7 @@ import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterRepository;
 import dev.common.config.PathConfig;
 import dev.common.constant.MessageCdConst;
 import dev.common.entity.CountryLeagueSeasonMasterEntity;
@@ -88,7 +88,7 @@ public class SeasonDataWrapper {
 
 	/** シーズンバッチレポジトリ */
 	@Autowired
-	private CountryLeagueSeasonMasterBatchRepository countryLeagueSeasonMasterBatchRepository;
+	private CountryLeagueSeasonMasterRepository countryLeagueSeasonMasterBatchRepository;
 
 	/** シーズン終了日ハイフン更新ロジック */
 	@Autowired

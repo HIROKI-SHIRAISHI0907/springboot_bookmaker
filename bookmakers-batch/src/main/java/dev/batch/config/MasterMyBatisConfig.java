@@ -22,11 +22,12 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
  */
 @Configuration
 @MapperScan(basePackages = {
-		"dev.batch.repository.master",
-		// 2026-12-18: bookmakers-db の master（共通・バッチ用）
-		"dev.db.common.master",
-		"dev.db.batch.master"
+		"dev.batch.repository.master"
 }, sqlSessionTemplateRef = "masterSqlSessionTemplate")
+// 2026-12-18: bookmakers-db の master（共通・バッチ用）
+// 2026-12-19: Bean 名はパッケージ付きの名前（B008 用の dev.batch.b008repository に同じクラス名があってもぶつからないように）
+@MapperScan(basePackages = { "dev.db.common.master", "dev.db.batch.master" }, sqlSessionTemplateRef = "masterSqlSessionTemplate",
+		nameGenerator = org.springframework.context.annotation.FullyQualifiedAnnotationBeanNameGenerator.class)
 public class MasterMyBatisConfig {
 
 	// =========================================================

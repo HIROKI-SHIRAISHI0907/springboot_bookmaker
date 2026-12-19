@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import dev.db.common.bm.BookDataRepository;
 import dev.batch.repository.bm.MatchDetailBatchRepository;
-import dev.db.common.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.master.CountryLeagueMasterRepository;
 import dev.batch.repository.master.FutureMasterRepository;
 import dev.batch.repository.master.InitialMasterCsvRepository;
 import dev.batch.repository.master.PointSettingMasterBatchRepository;
@@ -49,9 +49,9 @@ public class EachTableTransaction {
 	@Autowired
 	private InitialMasterCsvRepository initialMasterCsvRepository;
 
-	/** CountryLeagueMasterBatchRepository */
+	/** CountryLeagueMasterRepository */
 	@Autowired
-	private CountryLeagueMasterBatchRepository countryLeagueMasterBatchRepository;
+	private CountryLeagueMasterRepository countryLeagueMasterBatchRepository;
 
 	/** FutureMasterRepository */
 	@Autowired

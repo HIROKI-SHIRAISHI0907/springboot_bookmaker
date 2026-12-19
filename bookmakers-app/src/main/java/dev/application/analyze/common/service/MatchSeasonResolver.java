@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import dev.application.domain.repository.bm.b011.BookCsvDataRepository;
-import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterRepository;
 import dev.common.entity.CountryLeagueSeasonMasterEntity;
 import dev.common.util.ExecuteMainUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -32,7 +32,7 @@ import lombok.extern.slf4j.Slf4j;
 public class MatchSeasonResolver {
 
 	@Autowired
-	private CountryLeagueSeasonMasterBatchRepository seasonMasterRepository;
+	private CountryLeagueSeasonMasterRepository seasonMasterRepository;
 
 	@Autowired
 	private BookCsvDataRepository bookCsvDataRepository;

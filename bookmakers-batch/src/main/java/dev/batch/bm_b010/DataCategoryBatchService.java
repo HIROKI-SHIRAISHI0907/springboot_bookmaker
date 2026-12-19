@@ -13,7 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import dev.db.common.bm.BookDataRepository;
-import dev.db.common.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.master.CountryLeagueMasterRepository;
 import dev.batch.repository.master.FutureMasterRepository;
 import dev.common.entity.CountryLeagueMasterEntity;
 
@@ -64,7 +64,7 @@ public class DataCategoryBatchService {
 	private BookDataRepository bookDataRepository;
 
 	@Autowired
-	private CountryLeagueMasterBatchRepository countryLeagueMasterBatchRepository;
+	private CountryLeagueMasterRepository countryLeagueMasterBatchRepository;
 
 	@Autowired
 	private FutureMasterRepository futureMasterRepository;

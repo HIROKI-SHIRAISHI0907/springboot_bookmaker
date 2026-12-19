@@ -15,7 +15,7 @@ import dev.common.entity.ExecutionHistoryRecordEntity;
  * バッチ実行履歴テーブルを操作するRepository。
  */
 @Mapper
-public interface ExecutionHistoryBatchRepository {
+public interface ExecutionHistoryRepository {
 
     /**
      * 実行開始履歴を登録する。

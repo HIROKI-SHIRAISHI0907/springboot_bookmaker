@@ -38,7 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import dev.application.domain.repository.bm.b011.BookCsvDataRepository;
 import dev.application.domain.repository.bm.b011.BookCsvDetailManageRepository;
-import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterRepository;
 import dev.application.domain.repository.master.b011.ExportFutureMasterRepository;
 import dev.db.common.support.CsvFileNameService;
 import dev.db.common.support.FileExistsService;
@@ -149,7 +149,7 @@ public class ExportCsvService {
 	@Autowired
 	private BookCsvDetailManageRepository csvDetailManageRepository;
 	@Autowired
-	private CountryLeagueSeasonMasterBatchRepository countryLeagueSeasonMasterBatchRepository;
+	private CountryLeagueSeasonMasterRepository countryLeagueSeasonMasterBatchRepository;
 	/** 中断した試合をやり直したとき、前の日の途中までの行を退避・削除する（2026-12-08 追加） */
 	@Autowired
 	private dev.application.domain.repository.bm.PostponedDataPurgeRepository postponedDataPurgeRepository;

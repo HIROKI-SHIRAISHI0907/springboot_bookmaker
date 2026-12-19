@@ -17,7 +17,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import dev.batch.config.TestMyBatisH2Config;
 import dev.batch.general.CsvImport;
-import dev.db.common.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.master.CountryLeagueMasterRepository;
 import dev.common.entity.CountryLeagueMasterEntity;
 import dev.common.logger.ManageLoggerComponent;
 
@@ -68,7 +68,7 @@ public class MasterBatchDBITTest {
 	private CountryLeagueDBPart countryLeagueDBPart;
 
 	@Autowired
-	private CountryLeagueMasterBatchRepository countryLeagueMasterRepository;
+	private CountryLeagueMasterRepository countryLeagueMasterRepository;
 
 	/** バッチ共通ログ出力を行う。 */
 	@Autowired

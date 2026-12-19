@@ -1,4 +1,6 @@
-package dev.application.domain.repository.bm;
+package dev.db.common.bm;
+
+// 2026-12-18 bookmakers-db（db-common）に移動。以前は複数のプロジェクトに同じものがあった
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -7,38 +9,18 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 /**
- * 採番カウンタ（seq_counter）Mapper。
+ * 採番カウンタ（seq_counter）Mapper（batch 用）。
  *
- * <h2>何をするクラスか</h2>
- * <p>
- * 「テーブル名 × シーズン」ごとの最終番号を1つ進めて返す。
- * PostgreSQL の INSERT ... ON CONFLICT DO UPDATE ... RETURNING を使い、
- * 「行がなければ 1 で作成、あれば +1」を1文で原子的に行う。
- * </p>
+ * <p>application 側の SeqCounterRepository#nextNumber と同じ SQL。
+ * 「テーブル名 × シーズン（ここでは発生年）」の番号を1つ進めて返す（無ければ 1 で作成）。</p>
  *
  * <h2>懸念点</h2>
  * <ul>
- *   <li><b>MyBatis のローカルキャッシュ</b>: 同じトランザクション内で同じ引数の @Select を2回呼ぶと、
- *       2回目は DB に行かずキャッシュ値（同じ番号）が返る。
- *       {@code flushCache = TRUE} / {@code useCache = false} を必ず付けること（本メソッドは対応済み）。</li>
- *   <li><b>行ロックの保持時間</b>: 番号を進めた行は、呼び出し元のトランザクションが終わるまでロックされる。
- *       同じテーブル×シーズンを採番する他の処理は、その間待たされる（番号の重複・欠番は起きない）。</li>
- *   <li><b>PostgreSQL 専用構文</b>: 他の DB に移行する場合は書き換えが必要。</li>
+ *   <li><b>MyBatis のローカルキャッシュ</b>: 同じトランザクションで同じ引数を2回呼ぶと同じ番号が返るため、
+ *       {@code flushCache = TRUE} / {@code useCache = false} を付けている。</li>
+ *   <li><b>行ロック</b>: 呼び出し元のトランザクションが終わるまで、その行はロックされる
+ *       （AnalyzeErrorWriter は REQUIRES_NEW なのですぐに終わる）。</li>
  * </ul>
- *
- * <p>DDL:</p>
- * <pre>
- * CREATE TABLE IF NOT EXISTS seq_counter (
- *   table_name    VARCHAR(100)                NOT NULL,
- *   season        VARCHAR(20)                 NOT NULL,
- *   last_no       BIGINT                      NOT NULL,
- *   register_id   VARCHAR(100)                NOT NULL,
- *   register_time TIMESTAMP(0) WITH TIME ZONE NOT NULL,
- *   update_id     VARCHAR(100)                NOT NULL,
- *   update_time   TIMESTAMP(0) WITH TIME ZONE NOT NULL,
- *   PRIMARY KEY (table_name, season)
- * );
- * </pre>
  */
 @Mapper
 public interface SeqCounterRepository {
@@ -47,7 +29,7 @@ public interface SeqCounterRepository {
 	 * 指定テーブル×シーズンの番号を1つ進めて、進めた後の番号を返す。
 	 *
 	 * @param tableName テーブル名
-	 * @param season シーズン
+	 * @param season シーズン（analyze_error_match は発生年）
 	 * @return 採番した番号（1 始まり）
 	 */
 	@Select({
@@ -61,6 +43,9 @@ public interface SeqCounterRepository {
 	})
 	@Options(flushCache = FlushCachePolicy.TRUE, useCache = false)
 	long nextNumber(@Param("tableName") String tableName, @Param("season") String season);
+
+	// ===== 2026-12-19 bookmakers-app の同じテーブルのマッパーから統合 =====
+
 
 	/**
 	 * 【追加】まとめて count 個採番し、採番後の最終番号を返す（今回の番号は 最終番号-count+1 〜 最終番号）。

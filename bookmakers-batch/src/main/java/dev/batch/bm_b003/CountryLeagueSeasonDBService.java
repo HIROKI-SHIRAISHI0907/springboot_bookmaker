@@ -17,7 +17,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterRepository;
 import dev.batch.repository.master.InitialMasterCsvRepository;
 import dev.common.constant.MasterNameConstant;
 import dev.common.entity.CountryLeagueSeasonMasterEntity;
@@ -36,7 +36,7 @@ public class CountryLeagueSeasonDBService {
 	private static final String BM_NUMBER = "BM_B003";
 
 	@Autowired
-	private CountryLeagueSeasonMasterBatchRepository countryLeagueSeasonMasterRepository;
+	private CountryLeagueSeasonMasterRepository countryLeagueSeasonMasterRepository;
 
 	@Autowired
 	private InitialMasterCsvRepository initialMasterCsvRepository;

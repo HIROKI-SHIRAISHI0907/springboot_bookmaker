@@ -6,7 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterRepository;
 import dev.common.logger.ManageLoggerComponent;
 
 /**
@@ -27,7 +27,7 @@ public class AutoSeasonHyphenTransaction {
 
 	/** シーズンバッチレポジトリ */
 	@Autowired
-	private CountryLeagueSeasonMasterBatchRepository countryLeagueSeasonMasterBatchRepository;
+	private CountryLeagueSeasonMasterRepository countryLeagueSeasonMasterBatchRepository;
 
 	/** ログ管理クラス */
 	@Autowired

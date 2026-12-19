@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
 
-import dev.db.common.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.master.CountryLeagueMasterRepository;
 import dev.common.entity.CountryLeagueMasterEntity;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +21,7 @@ public class CsvFileNameService {
 
 	private static final Pattern ROUND_NAME_PATTERN = Pattern.compile("(ラウンド\\s*[0-9０-９]+)");
 
-	private final CountryLeagueMasterBatchRepository countryLeagueMasterBatchRepository;
+	private final CountryLeagueMasterRepository countryLeagueMasterBatchRepository;
 
 	/**
 	 * B011用: 国・リーグ・ラウンドからフォルダ名を生成

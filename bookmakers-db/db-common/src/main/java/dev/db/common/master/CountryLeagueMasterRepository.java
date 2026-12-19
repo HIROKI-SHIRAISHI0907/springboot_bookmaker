@@ -13,7 +13,7 @@ import org.apache.ibatis.annotations.Update;
 import dev.common.entity.CountryLeagueMasterEntity;
 
 @Mapper
-public interface CountryLeagueMasterBatchRepository {
+public interface CountryLeagueMasterRepository {
 
 	@Insert({
 			"INSERT INTO country_league_master (",

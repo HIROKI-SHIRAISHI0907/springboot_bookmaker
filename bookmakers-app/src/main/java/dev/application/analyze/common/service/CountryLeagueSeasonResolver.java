@@ -8,8 +8,7 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 
 import dev.application.analyze.interf.SeasonResolverIF;
-import dev.application.domain.repository.master.CountryLeagueSeasonMasterRepository;
-import dev.db.common.master.CountryLeagueSeasonMasterBatchRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterRepository;
 import dev.common.entity.CountryLeagueSeasonMasterEntity;
 
 /**
@@ -68,7 +67,7 @@ public class CountryLeagueSeasonResolver implements SeasonResolverIF {
 	private CountryLeagueSeasonMasterRepository countryLeagueSeasonMasterRepository;
 
 	@Autowired
-	private CountryLeagueSeasonMasterBatchRepository countryLeagueSeasonMasterBatchRepository;
+	private CountryLeagueSeasonMasterRepository countryLeagueSeasonMasterBatchRepository;
 
 	/** 2026-12-08: 旧リーグ名（league_name_alias）を今の名前に読み替える */
 	@Autowired(required = false)

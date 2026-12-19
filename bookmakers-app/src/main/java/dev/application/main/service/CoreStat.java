@@ -34,7 +34,7 @@ import dev.application.analyze.common.service.MatchSeasonResolver;
 import dev.application.analyze.interf.AnalyzeEntityIF;
 import dev.application.analyze.interf.StatIF;
 import dev.application.domain.repository.bm.CsvDetailManageRepository;
-import dev.application.domain.repository.master.CountryLeagueSeasonMasterRepository;
+import dev.db.common.master.CountryLeagueSeasonMasterRepository;
 import dev.common.constant.MessageCdConst;
 import dev.common.entity.BookDataEntity;
 import dev.common.entity.CsvDetailManageEntity;

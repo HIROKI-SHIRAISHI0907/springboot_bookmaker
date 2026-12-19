@@ -1,4 +1,6 @@
-package dev.application.domain.repository.bm;
+package dev.db.common.bm;
+
+// 2026-12-18 bookmakers-db（db-common）に移動。以前は複数のプロジェクトに同じものがあった
 
 import java.util.List;
 
@@ -13,23 +15,26 @@ import org.apache.ibatis.annotations.Update;
 import dev.common.error.AnalyzeErrorMatchEntity;
 
 /**
- * analyze_error_match Mapper（統計処理で登録できなかった試合の記録）。
+ * analyze_error_match Mapper（batch 用。CSV 作成 B011 などで作れなかった試合の記録）。
  *
  * <h2>何をするクラスか</h2>
  * <ul>
- *   <li>{@link #findSeq}: 同じエラーの既存行の seq を取得する（繰り返し起きても番号を消費しないため）。</li>
- *   <li>{@link #upsert}: 記録する。同じ (bm_number, error_type, country, league, data_category, home_team_name, away_team_name)
- *       が既にあれば、発生回数を +1、最後の発生日時・エラー内容を更新し、未対応に戻す。</li>
- *   <li>{@link #findUnresolvedKeys}: BM ごとの未対応の試合キー（国・リーグ・ホーム・アウェー）を取得する（自動解決の判定用）。</li>
- *   <li>{@link #resolveByMatch}: その試合が正常に登録できたとき、未対応のエラーを自動で対応済みにする。</li>
+ *   <li>{@link #findSeq} / {@link #upsert}: application 側の AnalyzeErrorMatchRepository と同じ SQL
+ *       （同じエラーは1行にまとめ、発生回数 +1・未対応に戻す）。</li>
+ *   <li>{@link #findUnresolvedTeamKeys}: BM ごとの未対応エラーのホーム・アウェー（自動解決の判定用）。</li>
+ *   <li>{@link #resolveByTeams}: その試合の CSV が作れたとき、未対応のエラーを自動で対応済みにする。
+ *       CSV は試合単位なので、国・リーグは見ずにホーム・アウェー（NFKC 正規化）で突き合わせる
+ *       （キーが読めず国・リーグ空で記録したエラーも、カテゴリが直って CSV が作れたら解決できるように）。</li>
+ *   <li>{@link #findUnresolvedRows} / {@link #resolveBySeqs}: 実行の最後の突き合わせ（2026-10-21 追加）。
+ *       未対応の行を読み、原因が解消した行（試合の CSV ができた・シーズンが入った 等）の seq を対応済みにする。
+ *       どの行が解消したかの判定は呼び出し側（B011 は CsvExportErrorReporter#reconcile）で行う。</li>
  * </ul>
- * <p>画面用の読み取り（一覧・手動の対応済み更新）は画面を作るときに追加する。</p>
  *
  * <h2>懸念点</h2>
  * <ul>
- *   <li><b>PostgreSQL 専用構文</b>（ON CONFLICT）。</li>
- *   <li><b>キー項目に NULL を渡さないこと</b>（一意制約は NULL 同士を別物と見なすため、行が増え続ける）。
- *       {@link dev.application.analyze.common.error.AnalyzeErrorWriter} で空文字にしている。</li>
+ *   <li><b>PostgreSQL 専用構文</b>（ON CONFLICT・normalize）。</li>
+ *   <li><b>キー項目に NULL を渡さないこと</b>（AnalyzeErrorWriter で空文字にしている）。</li>
+ *   <li>bm DB の Mapper として読み込まれる前提（dev.db.common.bm 配下。2026-12-18 bookmakers-db に移動）。</li>
  * </ul>
  */
 @Mapper
@@ -73,7 +78,6 @@ public interface AnalyzeErrorMatchRepository {
 			"COALESCE(#{registerId}, 'SYSTEM'), NOW(), COALESCE(#{updateId}, 'SYSTEM'), NOW()",
 			") ON CONFLICT (bm_number, error_type, country, league, data_category, home_team_name, away_team_name, error_field) ",
 			"DO UPDATE SET ",
-			// seq・キー・first_occurred_at・register_*・resolved_at/by・note は変えない
 			"error_message = EXCLUDED.error_message, error_value = EXCLUDED.error_value, ",
 			"match_id = COALESCE(EXCLUDED.match_id, t.match_id), ",
 			"season = COALESCE(EXCLUDED.season, t.season), ",
@@ -84,6 +88,89 @@ public interface AnalyzeErrorMatchRepository {
 			"update_id = EXCLUDED.update_id, update_time = EXCLUDED.update_time"
 	})
 	int upsert(AnalyzeErrorMatchEntity entity);
+
+	/**
+	 * BM の未対応エラーのホーム・アウェー（重複なし）。
+	 *
+	 * @param bmNumber BM 番号
+	 * @return ホーム・アウェーの一覧
+	 */
+	@Select({
+			"SELECT DISTINCT home_team_name, away_team_name FROM analyze_error_match ",
+			"WHERE bm_number = #{bmNumber} AND resolved_flg = FALSE"
+	})
+	@Results(id = "aemBatchTeamKey", value = {
+			@Result(column = "home_team_name", property = "homeTeamName"),
+			@Result(column = "away_team_name", property = "awayTeamName")
+	})
+	List<AnalyzeErrorMatchEntity> findUnresolvedTeamKeys(@Param("bmNumber") String bmNumber);
+
+	/**
+	 * その試合（ホーム・アウェー。NFKC 正規化して比較）の未対応エラーを自動で対応済みにする。
+	 * resolved_by = 'AUTO'。行は消さない（再発したら upsert で未対応に戻る）。
+	 *
+	 * @return 更新件数
+	 */
+	@Update({
+			"UPDATE analyze_error_match SET resolved_flg = TRUE, resolved_at = NOW(), resolved_by = 'AUTO', ",
+			"update_id = 'SYSTEM', update_time = NOW() ",
+			"WHERE bm_number = #{bmNumber} AND resolved_flg = FALSE ",
+			"AND normalize(BTRIM(home_team_name), NFKC) = normalize(BTRIM(#{homeTeamName}), NFKC) ",
+			"AND normalize(BTRIM(away_team_name), NFKC) = normalize(BTRIM(#{awayTeamName}), NFKC)"
+	})
+	int resolveByTeams(
+			@Param("bmNumber") String bmNumber,
+			@Param("homeTeamName") String homeTeamName,
+			@Param("awayTeamName") String awayTeamName);
+
+	/**
+	 * BM の未対応エラー（突き合わせ用。seq・種別・試合・補足だけ）。
+	 *
+	 * @param bmNumber BM 番号
+	 * @return 未対応の行
+	 */
+	@Select({
+			"SELECT seq, error_type, data_category, home_team_name, away_team_name, match_id, detail ",
+			"FROM analyze_error_match ",
+			"WHERE bm_number = #{bmNumber} AND resolved_flg = FALSE ",
+			"ORDER BY seq"
+	})
+	@Results(id = "aemBatchUnresolvedRow", value = {
+			@Result(column = "seq", property = "seq"),
+			@Result(column = "error_type", property = "errorType"),
+			@Result(column = "data_category", property = "dataCategory"),
+			@Result(column = "home_team_name", property = "homeTeamName"),
+			@Result(column = "away_team_name", property = "awayTeamName"),
+			@Result(column = "match_id", property = "matchId"),
+			@Result(column = "detail", property = "detail")
+	})
+	List<AnalyzeErrorMatchEntity> findUnresolvedRows(@Param("bmNumber") String bmNumber);
+
+	/**
+	 * 指定した seq の未対応エラーを自動で対応済みにする（resolved_by = 'AUTO'）。
+	 * メモが空の行だけ note に理由を入れる（画面で書いたメモは消さない）。
+	 *
+	 * @param bmNumber BM 番号（他の BM の行を触らないための条件）
+	 * @param seqs 対応済みにする seq（空のときは呼ばないこと）
+	 * @param note 理由（メモが空の行だけに入る）
+	 * @return 更新件数
+	 */
+	@Update({
+			"<script>",
+			"UPDATE analyze_error_match SET resolved_flg = TRUE, resolved_at = NOW(), resolved_by = 'AUTO', ",
+			"note = COALESCE(NULLIF(BTRIM(note), ''), #{note}), ",
+			"update_id = 'SYSTEM', update_time = NOW() ",
+			"WHERE bm_number = #{bmNumber} AND resolved_flg = FALSE AND seq IN ",
+			"<foreach collection='seqs' item='s' open='(' separator=',' close=')'>#{s}</foreach>",
+			"</script>"
+	})
+	int resolveBySeqs(
+			@Param("bmNumber") String bmNumber,
+			@Param("seqs") List<String> seqs,
+			@Param("note") String note);
+
+	// ===== 2026-12-19 bookmakers-app の同じテーブルのマッパーから統合 =====
+
 
 	/**
 	 * BM の未対応エラーの試合キー（国・リーグ・ホーム・アウェー）。

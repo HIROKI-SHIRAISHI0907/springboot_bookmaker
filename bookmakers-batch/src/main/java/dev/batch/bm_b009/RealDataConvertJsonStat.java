@@ -25,7 +25,7 @@ import com.fasterxml.jackson.databind.DatabindException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import dev.batch.repository.master.AllLeagueMasterBatchRepository;
-import dev.db.common.master.CountryLeagueMasterBatchRepository;
+import dev.db.common.master.CountryLeagueMasterRepository;
 import dev.common.config.PathConfig;
 import dev.common.constant.MessageCdConst;
 import dev.common.entity.AllLeagueMasterEntity;
@@ -72,9 +72,9 @@ public class RealDataConvertJsonStat {
 	@Autowired
 	private AllLeagueMasterBatchRepository allLeagueMasterBatchRepository;
 
-	/** CountryLeagueMasterBatchRepository（チーム名つき b001 用） */
+	/** CountryLeagueMasterRepository（チーム名つき b001 用） */
 	@Autowired
-	private CountryLeagueMasterBatchRepository countryLeagueMasterBatchRepository;
+	private CountryLeagueMasterRepository countryLeagueMasterBatchRepository;
 
 	/** JSON 生成に利用する ObjectMapper。 */
 	@Autowired

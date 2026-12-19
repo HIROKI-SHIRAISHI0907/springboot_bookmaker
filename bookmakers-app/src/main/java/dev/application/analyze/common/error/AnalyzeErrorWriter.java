@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import dev.application.analyze.common.service.SeqNumberingService;
-import dev.application.domain.repository.bm.AnalyzeErrorMatchRepository;
+import dev.db.common.bm.AnalyzeErrorMatchRepository;
 import dev.common.error.AnalyzeErrorMatchEntity;
 
 /**

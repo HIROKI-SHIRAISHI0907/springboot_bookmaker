@@ -47,12 +47,24 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 })
 @MapperScans({
         @MapperScan(
-                basePackages = { "dev.application.domain.repository.bm", "dev.db.common.bm", "dev.db.stat.bm" },
+                basePackages = "dev.application.domain.repository.bm",
                 sqlSessionTemplateRef = "bmSqlSessionTemplate"
         ),
         @MapperScan(
-                basePackages = { "dev.application.domain.repository.master", "dev.db.common.master", "dev.db.stat.master" },
+                basePackages = "dev.application.domain.repository.master",
                 sqlSessionTemplateRef = "masterSqlSessionTemplate"
+        ),
+        // 2026-12-19: bookmakers-db のマッパーは Bean 名をパッケージ付きの名前にする
+        //   （bookmakers-batch の B008 用など、別パッケージに同じクラス名のマッパーがあっても Bean 名がぶつからないように）
+        @MapperScan(
+                basePackages = { "dev.db.common.bm", "dev.db.stat.bm" },
+                sqlSessionTemplateRef = "bmSqlSessionTemplate",
+                nameGenerator = org.springframework.context.annotation.FullyQualifiedAnnotationBeanNameGenerator.class
+        ),
+        @MapperScan(
+                basePackages = { "dev.db.common.master", "dev.db.stat.master" },
+                sqlSessionTemplateRef = "masterSqlSessionTemplate",
+                nameGenerator = org.springframework.context.annotation.FullyQualifiedAnnotationBeanNameGenerator.class
         )
 })
 public class BookMakersConfig {

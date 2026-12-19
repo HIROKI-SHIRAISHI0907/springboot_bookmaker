@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import dev.db.common.bm.ExecutionHistoryBatchRepository;
+import dev.db.common.bm.ExecutionHistoryRepository;
 import dev.common.entity.ExecutionHistoryRecordEntity;
 
 /**
@@ -23,7 +23,7 @@ import dev.common.entity.ExecutionHistoryRecordEntity;
 public class BatchExecutionHistoryService {
 
     @Autowired
-    private ExecutionHistoryBatchRepository executionHistoryRepository;
+    private ExecutionHistoryRepository executionHistoryRepository;
 
     /**
      * バッチ開始履歴を登録する。

@@ -13,8 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import dev.db.common.bm.AnalyzeErrorMatchBatchRepository;
-import dev.db.common.bm.SeqCounterBatchRepository;
+import dev.db.common.bm.AnalyzeErrorMatchRepository;
+import dev.db.common.bm.SeqCounterRepository;
 import dev.common.error.AnalyzeErrorMatchEntity;
 
 /**
@@ -46,10 +46,10 @@ public class ExportAnalyzeErrorWriter {
 	private static final ZoneId JST = ZoneId.of("Asia/Tokyo");
 
 	@Autowired
-	private AnalyzeErrorMatchBatchRepository analyzeErrorMatchBatchRepository;
+	private AnalyzeErrorMatchRepository analyzeErrorMatchBatchRepository;
 
 	@Autowired
-	private SeqCounterBatchRepository seqCounterBatchRepository;
+	private SeqCounterRepository seqCounterBatchRepository;
 
 	/**
 	 * 記録する。

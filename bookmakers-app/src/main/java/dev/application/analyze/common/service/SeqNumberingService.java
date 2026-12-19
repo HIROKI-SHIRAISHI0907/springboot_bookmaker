@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import dev.application.domain.repository.bm.SeqCounterRepository;
+import dev.db.common.bm.SeqCounterRepository;
 
 /**
  * 「&lt;シーズン&gt;-&lt;枝番&gt;」形式の seq を採番するサービス。
